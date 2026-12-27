@@ -3,6 +3,7 @@
 String length limits count Unicode code points.
 """
 
+from datetime import datetime
 from decimal import Decimal
 from enum import StrEnum
 from typing import Annotated, Literal, Self
@@ -14,6 +15,7 @@ from pydantic import (
     ConfigDict,
     Field,
     HttpUrl,
+    field_validator,
     model_validator,
 )
 
@@ -31,6 +33,17 @@ class RunStatus(StrEnum):
     ABSTAINED = "abstained"
 
 
+class AbstainCode(StrEnum):
+    """Why the agent abstained. The agent returns one of these; the server maps it to fixed text
+    (core.gates.abstain_message). The model never writes the message the visitor reads."""
+
+    PERSONAL_MEDICAL = "personal_medical"
+    OFF_TOPIC = "off_topic"
+    NOT_FOUND = "not_found"
+    INSTRUCTIONS = "instructions"
+    NOT_ENOUGH_EVIDENCE = "not_enough_evidence"
+
+
 class CreateSessionResponse(Contract):
     session_id: UUID
     created_at: AwareDatetime
@@ -41,10 +54,36 @@ class MessageRequest(Contract):
     mode: Literal["baseline", "agentic"] = "agentic"
     idempotency_key: str = Field(min_length=8, max_length=64)
 
+    @field_validator("content", "idempotency_key")
+    @classmethod
+    def no_nul(cls, value: str) -> str:
+        """Postgres text cannot hold a NUL character: it would fail at the insert, as a 500."""
+        if "\x00" in value:
+            raise ValueError("NUL is not allowed")
+        return value
+
 
 class MessageAccepted(Contract):
     run_id: UUID
     status: RunStatus
+
+
+PoolName = Literal["public", "links"]  # two budgets that never borrow from each other
+
+
+class SweepResult(Contract):
+    """What one sweep did: runs it failed, and runs it settled (including already-finished ones)."""
+
+    failed: int = Field(ge=0)
+    settled: int = Field(ge=0)
+
+
+class RetentionResult(Contract):
+    """What one retention pass removed (ADR 0019): counts only."""
+
+    sessions_deleted: int = Field(ge=0)
+    visitors_deleted: int = Field(ge=0)
+    network_hashes_cleared: int = Field(ge=0)
 
 
 class Run(Contract):
@@ -96,12 +135,17 @@ class ResearchResult(Contract):
     answer: str | None = None
     citations: list[Citation] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+    # Blocked runs only: True if the question was given back (G6 or G7 refund), False if it
+    # counted. None when it does not apply or is not known.
+    refunded: bool | None = None
 
     @model_validator(mode="after")
     def check_content_matches_status(self) -> Self:
         if self.status is RunStatus.SUCCEEDED:
             if not self.answer or not self.citations:
-                raise ValueError("a succeeded result needs an answer and at least one citation")
+                raise ValueError(
+                    "a succeeded result needs an answer and at least one citation"
+                )
         elif self.status is RunStatus.ABSTAINED:
             if not self.answer or self.citations or self.limitations:
                 raise ValueError("an abstained result has an answer and nothing else")
@@ -121,7 +165,9 @@ class SessionMessage(Contract):
     @model_validator(mode="after")
     def check_result_matches_role(self) -> Self:
         if (self.role == "assistant") != (self.result is not None):
-            raise ValueError("an assistant message, and only an assistant message, has a result")
+            raise ValueError(
+                "an assistant message, and only an assistant message, has a result"
+            )
         return self
 
 
@@ -249,9 +295,46 @@ class DraftResult(Contract):
     answer: str
     citations: list[DraftCitation] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+    # Only when abstaining (no citations): one of AbstainCode. Typed as a string so that an
+    # unknown value never fails the run; the server maps it, and anything unknown or missing
+    # becomes not_enough_evidence. Ignored when the draft has citations.
+    abstain_code: str | None = Field(
+        default=None,
+        max_length=64,
+        description=(
+            "When abstaining, exactly one of: personal_medical, off_topic, not_found, "
+            "instructions, not_enough_evidence. Otherwise null."
+        ),
+    )
 
 
 AgentEvent = Annotated[
     StageEvent | ToolEvent | RetrievedEvent | UsageEvent | DraftResult,
     Field(discriminator="kind"),
 ]
+
+
+AllowanceStatus = Literal[
+    "open",
+    "paused",
+    "shared_limit",
+    "link_expired",
+    "link_revoked",
+    "link_unavailable",
+]
+
+
+class Allowance(Contract):
+    """What the caller may still ask today (ADR 0019, GET /v1/allowance).
+
+    ``limit``, ``used`` and ``remaining`` are the visitor's own for the public pool, or the
+    link's for a recruiter link. ``status`` says whether the demo is open to this caller.
+    ``resets_at`` is the next UTC midnight; the page shows it in the visitor's time zone.
+    """
+
+    pool: Literal["public", "links"]
+    limit: int
+    used: int
+    remaining: int
+    status: AllowanceStatus
+    resets_at: datetime

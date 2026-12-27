@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended by [0019](0019-public-access-without-login.md): at launch there is no load balancer, Cloud Armor or IAP (only the UI is public), Cloud SQL is Enterprise edition on a private IP with Direct VPC egress, and the Cloud Run settings for long runs are set there.
 
 ## Date
 

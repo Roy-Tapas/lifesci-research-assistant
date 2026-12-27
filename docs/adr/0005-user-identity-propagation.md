@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Partly superseded by [0019](0019-public-access-without-login.md): decision 1 (the IAP signed JWT as user identity) is replaced by a signed visitor assertion for the public demo. Decision 2 (Cloud Run IAM checks the calling service) still holds.
 
 ## Date
 

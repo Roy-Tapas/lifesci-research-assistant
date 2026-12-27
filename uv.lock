@@ -22,6 +22,7 @@ resolution-markers = [
 [manifest]
 members = [
     "api",
+    "cloudauth",
     "core",
     "evals",
     "ingestion",
@@ -88,6 +89,7 @@ name = "api"
 version = "0.1.0"
 source = { editable = "apps/api" }
 dependencies = [
+    { name = "cloudauth" },
     { name = "core" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -100,6 +102,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cloudauth", editable = "packages/cloudauth" },
     { name = "core", editable = "packages/core" },
     { name = "fastapi", specifier = ">=0.168.3" },
     { name = "httpx", specifier = ">=0.29.0" },
@@ -556,6 +559,17 @@ sdist = { url = "https://files.pythonhosted.org/packages/45/37/edbf1b0707709013c
 wheels = [
     { url = "https://files.pythonhosted.org/packages/31/7d/164b7ffc8624fe9efb4221bf9af485d5c1e41b9ae118045d2b6dc5457d8b/click-8.5.1-py3-none-any.whl", hash = "sha256:8bb5376d2006950386f8c6427613334a2acadc5f559cb80e638d00b4df957e37", size = 126163, upload-time = "2026-11-06T17:36:59.287Z" },
 ]
+
+[[package]]
+name = "cloudauth"
+version = "0.1.0"
+source = { editable = "packages/cloudauth" }
+dependencies = [
+    { name = "httpx" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "httpx", specifier = ">=0.29.0" }]
 
 [[package]]
 name = "colorama"
@@ -1108,6 +1122,7 @@ name = "ingestion"
 version = "0.1.0"
 source = { editable = "ingestion" }
 dependencies = [
+    { name = "cloudauth" },
     { name = "httpx" },
     { name = "lxml" },
     { name = "psycopg", extra = ["binary"] },
@@ -1118,6 +1133,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cloudauth", editable = "packages/cloudauth" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "lxml", specifier = ">=6.2.1" },
     { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
@@ -1383,12 +1399,11 @@ source = { editable = "services/agent" }
 dependencies = [
     { name = "anthropic" },
     { name = "claude-agent-sdk" },
+    { name = "cloudauth" },
     { name = "core" },
     { name = "fastapi" },
     { name = "httpx" },
-    { name = "psycopg", extra = ["binary"] },
     { name = "python-dotenv" },
-    { name = "retrieval" },
     { name = "uvicorn" },
 ]
 
@@ -1396,12 +1411,11 @@ dependencies = [
 requires-dist = [
     { name = "anthropic", specifier = ">=2.23.0" },
     { name = "claude-agent-sdk", specifier = ">=0.2.200" },
+    { name = "cloudauth", editable = "packages/cloudauth" },
     { name = "core", editable = "packages/core" },
     { name = "fastapi", specifier = ">=0.168.3" },
     { name = "httpx", specifier = ">=0.29.0" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.10" },
     { name = "python-dotenv", specifier = ">=1.2.4" },
-    { name = "retrieval", editable = "packages/retrieval" },
     { name = "uvicorn", specifier = ">=0.58.0" },
 ]
 
@@ -1433,6 +1447,7 @@ source = { virtual = "." }
 dev = [
     { name = "anthropic" },
     { name = "api" },
+    { name = "cloudauth" },
     { name = "core" },
     { name = "evals" },
     { name = "ingestion" },
@@ -1453,6 +1468,7 @@ dev = [
 dev = [
     { name = "anthropic", specifier = ">=2.23.0" },
     { name = "api", editable = "apps/api" },
+    { name = "cloudauth", editable = "packages/cloudauth" },
     { name = "core", editable = "packages/core" },
     { name = "evals", editable = "evals" },
     { name = "ingestion", editable = "ingestion" },
@@ -2614,6 +2630,7 @@ name = "retrieval"
 version = "0.1.0"
 source = { editable = "packages/retrieval" }
 dependencies = [
+    { name = "cloudauth" },
     { name = "core" },
     { name = "google-cloud-discoveryengine" },
     { name = "google-genai" },
@@ -2625,6 +2642,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
+    { name = "cloudauth", editable = "packages/cloudauth" },
     { name = "core", editable = "packages/core" },
     { name = "google-cloud-discoveryengine", specifier = ">=0.20.9" },
     { name = "google-genai", specifier = ">=3.12.0" },
@@ -2935,16 +2953,22 @@ name = "ui"
 version = "0.1.0"
 source = { editable = "apps/ui" }
 dependencies = [
+    { name = "cloudauth" },
     { name = "core" },
+    { name = "fastapi" },
     { name = "gradio" },
     { name = "httpx" },
+    { name = "uvicorn" },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "cloudauth", editable = "packages/cloudauth" },
     { name = "core", editable = "packages/core" },
+    { name = "fastapi", specifier = ">=0.168.3" },
     { name = "gradio", specifier = ">=6.34.0" },
     { name = "httpx", specifier = ">=0.29.0" },
+    { name = "uvicorn", specifier = ">=0.58.0" },
 ]
 
 [[package]]

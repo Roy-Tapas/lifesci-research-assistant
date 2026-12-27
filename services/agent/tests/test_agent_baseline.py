@@ -1,4 +1,4 @@
-"""Tests for lifesci_agent.baseline. The Anthropic client and the database are fakes: no paid calls."""
+"""Tests for lifesci_agent.baseline. The Anthropic client and the search are fakes: no paid calls."""
 
 import json
 from decimal import Decimal
@@ -51,41 +51,23 @@ def reply(
     )  # fmt: skip
 
 
-class FakeConn:
-    """Answers the one query existing_passages runs."""
-
-    def __init__(self, existing: dict[int, tuple[str, str]]) -> None:
-        self.existing = existing
-
-    def execute(self, _sql: str, params: tuple[list[int]]) -> Any:
-        rows = [(pid, *self.existing[pid]) for pid in params[0] if pid in self.existing]
-        return SimpleNamespace(fetchall=lambda: rows)
-
-
 def run(
     response: Any,
     passages: list[Passage] | None = None,
-    existing: dict[int, tuple[str, str]] | None = None,
     **kwargs: Any,
 ) -> tuple[b.BaselineResult, FakeClient]:
     client = FakeClient(response)
-    found = [passage(1), passage(2)] if passages is None else passages
-    calls: list[dict[str, Any]] = []
+    found = [passage(1), passage(2, "Other text.")] if passages is None else passages
+    calls: list[tuple[str, int]] = []
 
-    def search(_conn: Any, _question: str, **kw: Any) -> list[Passage]:
-        calls.append(kw)
+    def search(question: str, k: int) -> list[Passage]:
+        calls.append((question, k))
         return found
 
-    conn = FakeConn(
-        {1: ("PMC1", "results"), 2: ("PMC2", "methods")}
-        if existing is None
-        else existing
-    )
     result = b.answer_question(
-        conn,  # type: ignore[arg-type]
         "Q?", client=client, search=search, **kwargs,  # type: ignore[arg-type]
     )  # fmt: skip
-    client.search_kwargs = calls  # type: ignore[attr-defined]
+    client.search_calls = calls  # type: ignore[attr-defined]
     return result, client
 
 
@@ -112,7 +94,7 @@ def test_success_records_usage_and_resolves_provenance() -> None:
     )
     assert result.status is RunStatus.SUCCEEDED
     assert [(c.passage_id, c.pmcid, c.section) for c in result.citations] == [
-        (1, "PMC1", "results")
+        (1, "PMC1", "results")  # provenance comes from the retrieved passage itself
     ]
     assert result.limitations == ["short"]
     assert result.usage.est_cost_usd == Decimal("0.013")
@@ -138,7 +120,7 @@ def test_request_shape() -> None:
     assert "temperature" not in call and "thinking" not in call
     assert "[P1]" not in call["system"][0]["text"].replace("[P<passage_id>]", "")
     assert "<evidence>" in call["messages"][0]["content"]
-    assert client.search_kwargs == [{"k": 10, "rerank": False, "embed": None}]  # type: ignore[attr-defined]
+    assert client.search_calls == [("Q?", 10)]  # type: ignore[attr-defined]
     assert result.model == "claude-sonnet-5-5"
 
 
@@ -168,7 +150,7 @@ def test_invalid_citation_is_dropped_and_flagged() -> None:
     assert BaselineFlag.INVALID_CITATION_DROPPED in result.flags
 
 
-def test_citation_missing_from_database_is_dropped() -> None:
+def test_citation_of_a_passage_that_was_not_retrieved_is_dropped_and_flagged() -> None:
     result, _ = run(
         reply(
             {
@@ -180,10 +162,10 @@ def test_citation_missing_from_database_is_dropped() -> None:
                 "limitations": [],
             }
         ),
-        existing={1: ("PMC1", "results")},
+        passages=[passage(1)],
     )
     assert [c.passage_id for c in result.citations] == [1]
-    assert BaselineFlag.CITATION_NOT_IN_DB in result.flags
+    assert BaselineFlag.INVALID_CITATION_DROPPED in result.flags
 
 
 def test_all_invalid_citations_abstain_without_model_text() -> None:
@@ -280,10 +262,9 @@ def two_calls(
 ) -> tuple[b.BaselineDrafted, SequenceMessages]:
     client = SimpleNamespace(messages=SequenceMessages(replies))
     drafted = b.draft_answer(
-        None,  # type: ignore[arg-type]
         "Q?",
         client=client,  # type: ignore[arg-type]
-        search=lambda *_a, **_k: [passage(7, WEIGHT_TEXT)],
+        search=lambda *_a: [passage(7, WEIGHT_TEXT)],
         repair=repair,
     )
     return drafted, client.messages

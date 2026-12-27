@@ -1,0 +1,7 @@
+# gitleaks configuration: the default rules and NOTHING else. No path is skipped.
+# The scan (scripts/deploy/secret-scan.ps1) only reads files that Git tracks, files Git does not
+# ignore, everything Docker would copy into an image, and the Git history, so local ignored files
+# (.env, .venv, tfvars, state) are never read. A false positive in one of those files is allowed
+# one finding at a time in .gitleaksignore, with a comment that says why.
+[extend]
+useDefault = true

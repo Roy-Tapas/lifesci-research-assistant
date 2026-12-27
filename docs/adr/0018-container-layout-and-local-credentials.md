@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Amended 2026-12-25 (Phase 6, backlog 28): the agent no longer holds a database URL or Google credentials; baseline mode searches through the MCP service. See "Baseline mode searches through MCP".
 
 ## Date
 
@@ -34,9 +34,9 @@ Step 5.6 runs every service in a container: `db` (already there), `mcp`, `agent`
 
 **Compose.** `mcp` waits for `db`, `agent` for `mcp`, `api` for `db` and `agent`, `ui` for `api`, each on a health check (`/healthz` for mcp, agent and api, which are unauthenticated and touch no data; `/` for the UI). `MCP_URL`, `AGENT_URL` and `API_URL` use service names; the API's `DATABASE_URL` is built in compose from `POSTGRES_PASSWORD`, because `env_file` does not expand `${...}`. `API_LOCAL_IDENTITY=1` is set only on `api`, in `compose.yaml`. Only the UI (7860) and API (8000) are published, on 127.0.0.1; MCP and the agent are reachable only inside the compose network, since the agent has no authentication of its own. `ingestion` is in the `ingest` profile and is run on demand.
 
-**Credentials.** `mcp`, `agent`, `api` and `ui` have no `env_file`. Each lists only the variables its code reads, and required secrets use `${NAME:?message}` so a missing one stops `docker compose up` with a clear message. `mcp` gets `MCP_DATABASE_URL`, `MCP_TOKEN`, `GCP_PROJECT_ID` and `EMBED_*`, not the owner `DATABASE_URL`, `POSTGRES_PASSWORD` or `ANTHROPIC_API_KEY`. `api` gets `DATABASE_URL` (built from `POSTGRES_PASSWORD` in compose, which is not passed on by itself) and its `API_*` settings, not `MCP_DATABASE_URL` or `MCP_TOKEN`. The UI gets no secret. `agent` gets `ANTHROPIC_API_KEY`, `MCP_TOKEN` and `MCP_URL`, but never `POSTGRES_PASSWORD`, the owner URL or a variable named `MCP_DATABASE_URL`. Only `ingestion`, a one-shot job, still uses `env_file`. `deploy/tests/test_deploy_files.py` fails if a service gets a variable outside its list.
+**Credentials.** `mcp`, `agent`, `api` and `ui` have no `env_file`. Each lists only the variables its code reads, and required secrets use `${NAME:?message}` so a missing one stops `docker compose up` with a clear message. `mcp` gets `MCP_DATABASE_URL`, `MCP_TOKEN`, `GCP_PROJECT_ID` and `EMBED_*`, not the owner `DATABASE_URL`, `POSTGRES_PASSWORD` or `ANTHROPIC_API_KEY`. `api` gets `DATABASE_URL` (built from `POSTGRES_PASSWORD` in compose, which is not passed on by itself) and its `API_*` settings, not `MCP_DATABASE_URL` or `MCP_TOKEN`. The UI gets no secret. `agent` gets `ANTHROPIC_API_KEY`, `MCP_TOKEN`, `MCP_URL` and `CLAUDE_MODEL`, and nothing else: no `DATABASE_URL`, `POSTGRES_PASSWORD`, `MCP_DATABASE_URL`, `GOOGLE_APPLICATION_CREDENTIALS`, `GCP_PROJECT_ID`, `EMBED_*` or `DB_HOST`. Only `ingestion`, a one-shot job, still uses `env_file`. `deploy/tests/test_deploy_files.py` fails if a service gets a variable outside its list.
 
-**Baseline mode keeps read-only database access.** Baseline mode runs inside the agent service: it searches Postgres and embeds the question through Vertex AI itself, using `retrieval.migrate.database_url()`, which reads `DATABASE_URL`. So the agent gets `DATABASE_URL` set from `${MCP_DATABASE_URL}`, the read-only `lifesci_mcp` role (it cannot write and cannot read the `app` schema), plus the ADC mount, `GCP_PROJECT_ID` and `EMBED_*`. The agent never holds the owner credentials. The remaining exposure is that a compromised agent process could read the knowledge schema directly, not only through the MCP tools. Removing it means moving baseline retrieval behind the MCP search tool (backlog item 28, due before the Cloud Run deployment). The ADC file is bind-mounted read-only at `/gcloud/adc.json` with `GOOGLE_APPLICATION_CREDENTIALS=/gcloud/adc.json` on `api`, `agent`, `mcp` and `ingestion` only, from `${APPDATA}/gcloud/application_default_credentials.json`.
+**Baseline mode searches through MCP.** (Replaces the earlier decision that the agent keeps read-only database access for baseline mode; backlog 28.) Baseline mode runs inside the agent service, but its search is one `search_literature` call to the MCP service (`lifesci_agent.mcp_search`, stateless JSON `tools/call` with the shared token), the same tool, ranking and filters the agentic mode uses. The MCP service holds the read-only `lifesci_mcp` URL and makes the embedding calls, so the agent has no database URL, no database code or dependency (`psycopg` and `retrieval` are removed from its package) and no Google credentials. If MCP is unreachable or returns an error, the run ends with a system error (`baseline failed: retrieval_unavailable`) and Claude is not called. The ADC file is bind-mounted read-only at `/gcloud/adc.json` with `GOOGLE_APPLICATION_CREDENTIALS=/gcloud/adc.json` on `api`, `mcp` and `ingestion` only, from `${APPDATA}/gcloud/application_default_credentials.json`. A test fails if the agent's compose entry, package or source regains any of these.
 
 ## Consequences
 
@@ -51,12 +51,12 @@ Step 5.6 runs every service in a container: `db` (already there), `mcp`, `agent`
 - Every image holds the whole repository source.
 - The compose file works on Windows only as written, because of `${APPDATA}`.
 - `ingestion` still gets the whole `.env` through `env_file`.
-- The agent keeps read-only database access and ADC for baseline mode (see above).
+- Baseline mode now depends on the MCP service being up, as the agentic mode already did. `scripts/run_baseline_golden.py` and `scripts/compare_baseline_search.py` need an MCP service reachable at `MCP_URL`.
 - The `ingestion` console script in `ingestion/__init__.py` is a stub; the job runs `python -m ingestion.pipeline`.
 
 ### Risks
 
-- **ADC is a personal user credential.** It is mounted read-only into four containers on this machine only. Mitigation: never copied into an image (a test checks the Dockerfiles); Phase 6 replaces it with a service identity.
+- **ADC is a personal user credential.** It is mounted read-only into three containers (`api`, `mcp`, `ingestion`) on this machine only. Mitigation: never copied into an image (a test checks the Dockerfiles); Phase 6 replaces it with a service identity.
 - **Host rewrite** matches `@localhost`, `@127.0.0.1` and `@host.docker.internal`. A URL in another shape keeps its host and fails at connection time.
 - **Test identity.** Anyone who can reach the published API port can pick a user. Mitigation: it is bound to 127.0.0.1, and the API refuses the setting on Cloud Run.
 

@@ -1,0 +1,17 @@
+# Copy to terraform.tfvars (ignored by Git) and fill in. Nothing here is a secret, but your
+# email address and billing account are private.
+project_id = "your-gcp-project-id"
+region     = "us-central1"
+
+# Who may call the private services for smoke tests.
+operator_members = ["user:you@example.com"]
+
+# Where alerts go, and the billing account for the budget (leave "" to skip each).
+alert_email     = ""
+billing_account = ""
+
+# Cloudflare Turnstile site key (public). The secret key is added with scripts/add-secrets.ps1.
+turnstile_site_key = ""
+
+# Keep false until the private smoke test passes; scripts/go-public.ps1 turns it on.
+ui_public = false

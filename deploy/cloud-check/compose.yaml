@@ -1,0 +1,113 @@
+# Local "cloud mode" check with FAKES (no Google account, no cost, no paid call). It starts the
+# five images as Cloud Run would (K_SERVICE set, no local identity, no local mode) next to a fake
+# metadata server and a fake Model Armor, and a throwaway database that lives in memory (tmpfs).
+# It does not touch the normal local stack, its ports or its volumes: it has its own project name
+# and publishes nothing except the check's ports on 127.0.0.1.
+#
+#   powershell -File deploy\cloud-check\run.ps1
+#
+# Every value below is a made-up test value for this one check, not a secret.
+name: lifesci-cloudcheck
+
+x-cloud: &cloud
+  K_SERVICE: cloudcheck
+  GCE_METADATA_HOST: fake:8080
+  LIFESCI_ALLOW_FAKES: "1"
+
+services:
+  fake:
+    image: python:3.12-slim
+    command: ["python", "/fake_gcp.py", "8080"]
+    volumes:
+      - ./fake_gcp.py:/fake_gcp.py:ro
+    ports:
+      - "127.0.0.1:18080:8080"
+
+  db:
+    build: ../../db
+    command: postgres -c shared_preload_libraries=pg_textsearch
+    environment:
+      POSTGRES_DB: lifesci
+      POSTGRES_USER: lifesci
+      POSTGRES_PASSWORD: cloudcheck-owner-password
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U lifesci -d lifesci"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    profiles: ["tools"]
+    image: lifesci-cloudcheck/ingestion:local
+    command: ["python", "-m", "retrieval.migrate"]
+    environment:
+      DATABASE_URL: postgresql://lifesci:cloudcheck-owner-password@db:5432/lifesci
+    depends_on:
+      db: { condition: service_healthy }
+
+  mcp:
+    image: lifesci-cloudcheck/mcp:local
+    environment:
+      <<: *cloud
+      PORT: "8080"
+      MCP_DATABASE_URL: postgresql://lifesci_mcp:cloudcheck-mcp-password@db:5432/lifesci
+      MCP_TOKEN: cloudcheck-mcp-token
+      GCP_PROJECT_ID: lifesci-cloudcheck
+      MCP_ALLOWED_HOSTS: mcp:8080
+    depends_on:
+      db: { condition: service_healthy }
+
+  agent:
+    image: lifesci-cloudcheck/agent:local
+    environment:
+      <<: *cloud
+      PORT: "8080"
+      MCP_URL: http://mcp:8080/mcp
+      MCP_TOKEN: cloudcheck-mcp-token
+      ANTHROPIC_API_KEY: sk-ant-cloudcheck-not-a-real-key-0000000000
+    depends_on: [mcp]
+
+  api:
+    image: lifesci-cloudcheck/api:local
+    environment:
+      <<: *cloud
+      PORT: "8080"
+      # The API runs as its own limited role, as in the cloud; never as the owner.
+      DATABASE_URL: postgresql://lifesci_api:cloudcheck-api-password@db:5432/lifesci
+      # Used only by check_roles.py, which tries forbidden statements as the ingestion role.
+      CHECK_INGEST_DATABASE_URL: postgresql://lifesci_ingest:cloudcheck-ingest-password@db:5432/lifesci
+      AGENT_URL: http://agent:8080
+      MODEL_ARMOR_TEMPLATE: projects/lifesci-cloudcheck/locations/us-central1/templates/lifesci-screening
+      MODEL_ARMOR_BASE_URL: http://fake:8080
+      VISITOR_ASSERTION_KEY: cloudcheck-assertion-key-0123456789abcdef
+    depends_on:
+      db: { condition: service_healthy }
+      agent: { condition: service_started }
+    ports:
+      - "127.0.0.1:18000:8080"
+
+  api-no-armor:
+    # Must exit with an error: cloud mode without a Model Armor template.
+    profiles: ["negative"]
+    image: lifesci-cloudcheck/api:local
+    environment:
+      <<: *cloud
+      PORT: "8080"
+      DATABASE_URL: postgresql://lifesci:cloudcheck-owner-password@db:5432/lifesci
+      VISITOR_ASSERTION_KEY: cloudcheck-assertion-key-0123456789abcdef
+
+  ui:
+    image: lifesci-cloudcheck/ui:local
+    environment:
+      <<: *cloud
+      PORT: "8080"
+      API_URL: http://api:8080
+      VISITOR_ASSERTION_KEY: cloudcheck-assertion-key-0123456789abcdef
+      UI_SECRET: cloudcheck-ui-secret-0123456789abcdef0123
+      TURNSTILE_SECRET: cloudcheck-turnstile-secret-0000
+      TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+    depends_on: [api]
+    ports:
+      - "127.0.0.1:17860:8080"

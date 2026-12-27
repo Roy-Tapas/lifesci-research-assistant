@@ -4,7 +4,7 @@
 # (gcloud auth application-default login). Ingestion is a one-shot job:
 #   docker compose --profile ingest run --rm ingestion          (load data/raw into the database)
 #   docker compose --profile ingest run --rm ingestion python -m ingestion.fetch   (download first)
-# Shared by the services that call Vertex AI (api, agent, mcp, ingestion): the host's ADC file,
+# Shared by the services that need Google credentials (api, mcp, ingestion): the host's ADC file,
 # read-only, and the variable that points at it. Never copied into an image (ADR 0018).
 x-adc-env: &adc_env
   DB_HOST: db
@@ -63,23 +63,15 @@ services:
 
   agent:
     build: { context: ., dockerfile: deploy/docker/agent.Dockerfile }
-    # No env_file (ADR 0018): only the names below. Not POSTGRES_PASSWORD, the owner URL or MCP_DATABASE_URL.
+    # No env_file (ADR 0018): only the names below. No database URL, no Google credentials and no
+    # ADC mount: baseline mode searches through the MCP service, like the agentic mode (backlog 28).
     environment:
-      <<: *adc_env
       PORT: "8002"
       MCP_URL: http://mcp:8001/mcp
       ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:?Set ANTHROPIC_API_KEY in .env, see .env.example}"
       MCP_TOKEN: "${MCP_TOKEN:?Set MCP_TOKEN in .env, see .env.example}"
-      # The read-only lifesci_mcp role (not the owner), used only by baseline mode, which searches
-      # the database and embeds the question itself. The entrypoint rewrites its host to DB_HOST.
-      DATABASE_URL: "${MCP_DATABASE_URL:?Set MCP_DATABASE_URL in .env, see .env.example}"
       # Claude model for both modes. Unset in .env: the code's own default (kept equal by a test).
       CLAUDE_MODEL: "${CLAUDE_MODEL:-claude-sonnet-5-5}"
-      # Baseline mode embeds the question through Vertex AI (the ADC mount above).
-      GCP_PROJECT_ID: "${GCP_PROJECT_ID:?Set GCP_PROJECT_ID in .env, see .env.example}"
-      EMBED_MODEL: "${EMBED_MODEL:-}"
-      EMBED_DIM: "${EMBED_DIM:-}"
-    volumes: *adc_volume
     depends_on:
       mcp: { condition: service_healthy }
     healthcheck:
@@ -101,9 +93,14 @@ services:
       AGENT_URL: http://agent:8002
       # The local test identity of ADR 0005. Only here, never in an image.
       API_LOCAL_IDENTITY: "1"
-      # Local development only: higher daily quotas than the code defaults (10 and 100).
+      # Local mode needs no key: the API falls back to the public development key. A real key
+      # (32+ characters) here and on the ui service tests the production path locally.
+      VISITOR_ASSERTION_KEY: "${VISITOR_ASSERTION_KEY:-}"
+      # Local development only: higher limits than the app.controls settings (5 visitor, 25 total,
+      # $5 a day for the public pool). Production reads every limit from app.controls (ADR 0019).
       API_USER_DAILY_LIMIT: "50"
       API_GLOBAL_DAILY_LIMIT: "200"
+      API_DAILY_CAP_USD: "50"
     volumes: *adc_volume
     ports:
       - "127.0.0.1:8000:8000"
@@ -122,13 +119,15 @@ services:
     environment:
       PORT: "7860"
       API_URL: http://api:8000
-      UI_LOCAL_USER: ${UI_LOCAL_USER:-local-dev}
+      # Local mode (ADR 0019): no Turnstile, no keys, development defaults. Refused on Cloud Run.
+      UI_LOCAL_MODE: "1"
+      VISITOR_ASSERTION_KEY: "${VISITOR_ASSERTION_KEY:-}"
     ports:
       - "127.0.0.1:7860:7860"
     depends_on:
       api: { condition: service_healthy }
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:7860/', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:7860/healthz', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 6

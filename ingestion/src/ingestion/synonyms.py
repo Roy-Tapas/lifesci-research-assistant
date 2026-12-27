@@ -113,10 +113,16 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", type=Path, default=DEFAULT_CSV)
+    parser.add_argument(
+        "--no-migrate",
+        action="store_true",
+        help="do not apply migrations (the ingest login has no DDL)",
+    )
     args = parser.parse_args(argv)
     rows = read_synonyms(args.csv)
     with psycopg.connect(database_url()) as conn:
-        migrate(conn, load_migrations())
+        if not args.no_migrate:
+            migrate(conn, load_migrations())
         report = load_synonyms(conn, rows)
     print(f"Inserted: {report.inserted}")
     print(f"Removed: {report.removed}")

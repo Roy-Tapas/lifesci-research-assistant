@@ -26,7 +26,9 @@ def test_2001_character_message_is_rejected() -> None:
 
 @pytest.mark.parametrize("length", [1, 2000])
 def test_message_within_bounds_is_accepted(length: int) -> None:
-    assert len(MessageRequest(content="a" * length, idempotency_key=KEY).content) == length
+    assert (
+        len(MessageRequest(content="a" * length, idempotency_key=KEY).content) == length
+    )
 
 
 def test_empty_message_is_rejected() -> None:
@@ -40,10 +42,14 @@ def test_mode_defaults_to_agentic() -> None:
 
 def test_unknown_mode_is_rejected() -> None:
     with pytest.raises(ValidationError):
-        MessageRequest.model_validate({"content": "q", "idempotency_key": KEY, "mode": "x"})
+        MessageRequest.model_validate(
+            {"content": "q", "idempotency_key": KEY, "mode": "x"}
+        )
 
 
-@pytest.mark.parametrize(("length", "valid"), [(7, False), (8, True), (64, True), (65, False)])
+@pytest.mark.parametrize(
+    ("length", "valid"), [(7, False), (8, True), (64, True), (65, False)]
+)
 def test_idempotency_key_bounds(length: int, valid: bool) -> None:
     data = {"content": "q", "idempotency_key": "k" * length}
     if valid:
@@ -55,7 +61,12 @@ def test_idempotency_key_bounds(length: int, valid: bool) -> None:
 
 def test_run_status_values() -> None:
     assert {s.value for s in RunStatus} == {
-        "queued", "running", "succeeded", "failed", "blocked", "abstained"
+        "queued",
+        "running",
+        "succeeded",
+        "failed",
+        "blocked",
+        "abstained",
     }
 
 
@@ -125,7 +136,11 @@ def test_run_event_round_trip() -> None:
         (RunStatus.SUCCEEDED, {"citations": [citation_data("q")]}, False),
         (RunStatus.ABSTAINED, {"answer": "no evidence"}, True),
         (RunStatus.ABSTAINED, {}, False),
-        (RunStatus.ABSTAINED, {"answer": "a", "citations": [citation_data("q")]}, False),
+        (
+            RunStatus.ABSTAINED,
+            {"answer": "a", "citations": [citation_data("q")]},
+            False,
+        ),
         (RunStatus.ABSTAINED, {"answer": "a", "limitations": ["model prose"]}, False),
         (RunStatus.BLOCKED, {"answer": "leaked"}, False),
         (RunStatus.FAILED, {"limitations": ["leaked"]}, False),

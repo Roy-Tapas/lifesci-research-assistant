@@ -98,9 +98,13 @@ def test_passage_rejects_invalid_values(bad: dict[str, Any]) -> None:
 
 def test_search_output_limit() -> None:
     usage = {"est_cost_usd": "0.001"}
-    SearchLiteratureOutput.model_validate({"passages": [passage_data()] * 20, "usage": usage})
+    SearchLiteratureOutput.model_validate(
+        {"passages": [passage_data()] * 20, "usage": usage}
+    )
     with pytest.raises(ValidationError):
-        SearchLiteratureOutput.model_validate({"passages": [passage_data()] * 21, "usage": usage})
+        SearchLiteratureOutput.model_validate(
+            {"passages": [passage_data()] * 21, "usage": usage}
+        )
 
 
 def test_search_output_requires_usage() -> None:
@@ -113,7 +117,9 @@ def test_retrieval_usage_rejects_negative_cost() -> None:
         RetrievalUsage.model_validate({"est_cost_usd": "-0.01"})
 
 
-@pytest.mark.parametrize(("start_after", "valid"), [(None, True), (7, True), (0, False)])
+@pytest.mark.parametrize(
+    ("start_after", "valid"), [(None, True), (7, True), (0, False)]
+)
 def test_start_after(start_after: int | None, valid: bool) -> None:
     data = {"pmcid": PMCID, "section": "results", "start_after": start_after}
     if valid:
@@ -130,7 +136,9 @@ def test_invalid_pmcid_is_rejected(pmcid: str) -> None:
 
 
 def test_article_metadata_optional_fields() -> None:
-    article = ArticleMetadata(pmcid=PMCID, version="1", license="CC BY", title="A trial")
+    article = ArticleMetadata(
+        pmcid=PMCID, version="1", license="CC BY", title="A trial"
+    )
     assert (article.doi, article.year, article.journal) == (None, None, None)
 
 
@@ -138,7 +146,9 @@ def test_max_chars_default_and_upper_bound() -> None:
     assert GetArticleSectionInput(pmcid=PMCID, section="results").max_chars == 8000
 
 
-@pytest.mark.parametrize(("max_chars", "valid"), [(3999, False), (4000, True), (8000, True)])
+@pytest.mark.parametrize(
+    ("max_chars", "valid"), [(3999, False), (4000, True), (8000, True)]
+)
 def test_max_chars_bounds(max_chars: int, valid: bool) -> None:
     data = {"pmcid": PMCID, "section": "results", "max_chars": max_chars}
     if valid:
@@ -148,7 +158,9 @@ def test_max_chars_bounds(max_chars: int, valid: bool) -> None:
             GetArticleSectionInput.model_validate(data)
 
 
-@pytest.mark.parametrize("bad", [{"passage_id": 0}, {"text": "t" * 4001}, {"passage_id": None}])
+@pytest.mark.parametrize(
+    "bad", [{"passage_id": 0}, {"text": "t" * 4001}, {"passage_id": None}]
+)
 def test_section_passage_rejects_invalid_values(bad: dict[str, Any]) -> None:
     with pytest.raises(ValidationError):
         SectionPassage.model_validate({"passage_id": 1, "text": "text"} | bad)
@@ -159,7 +171,10 @@ def test_section_text_returns_passage_ids() -> None:
         {
             "pmcid": PMCID,
             "section": "results",
-            "passages": [{"passage_id": 7, "text": "a"}, {"passage_id": 9, "text": "b"}],
+            "passages": [
+                {"passage_id": 7, "text": "a"},
+                {"passage_id": 9, "text": "b"},
+            ],
             "truncated": False,
         }
     )
@@ -207,7 +222,15 @@ def test_validate_citation_input_requires_positive_id() -> None:
 @pytest.mark.parametrize(
     ("data", "valid"),
     [
-        ({"exists": True, "document_id": PMCID, "section": "results", "license": "CC0"}, True),
+        (
+            {
+                "exists": True,
+                "document_id": PMCID,
+                "section": "results",
+                "license": "CC0",
+            },
+            True,
+        ),
         ({"exists": False}, True),
         ({"exists": True, "document_id": PMCID}, False),
         ({"exists": False, "license": "CC0"}, False),

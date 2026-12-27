@@ -6,7 +6,9 @@ import json
 import sys
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import Any
 
 import httpx
@@ -138,6 +140,7 @@ def result(
     answer: str = "Semaglutide reduced weight [P1].",
     citations: list[tuple[int, str]] | None = None,
     cost: float = 0.05,
+    **draft_extra: Any,
 ) -> dict[str, Any]:
     cites = [(1, QUOTE_1)] if citations is None else citations
     return {
@@ -147,6 +150,7 @@ def result(
             "answer": answer,
             "citations": [{"passage_id": p, "quote": q} for p, q in cites],
             "limitations": ["one trial"],
+            **draft_extra,
         },
         "cost_usd": cost,
         "turns": 3,
@@ -184,18 +188,48 @@ class Env:
             return await cur.fetchall() if cur.description else []
 
 
+# The limits most older tests were written for (10 questions per visitor, 100 a day). Tests of the
+# real defaults in app.controls use the `budget_env` fixture instead.
+OLD_TEST_LIMITS: dict[str, Any] = {
+    "public_visitor_limit": 10,
+    "public_daily_limit": 100,
+    "public_cap_usd": Decimal(100),
+    "max_inflight_runs": 1000,  # these tests queue many runs without running them
+    "max_inflight_public": 1000,
+}
+
+
 @pytest_asyncio.fixture
 async def env(db_url: str) -> AsyncIterator[Env]:
-    pool = AsyncConnectionPool(db_url, open=False, min_size=1, max_size=12)
+    async with build_env(db_url, OLD_TEST_LIMITS) as built:
+        yield built
+
+
+@pytest_asyncio.fixture
+async def budget_env(db_url: str) -> AsyncIterator[Env]:
+    """The API on a fresh database with the settings exactly as the migration left them."""
+    async with build_env(db_url, {}) as built:
+        yield built
+
+
+@asynccontextmanager
+async def build_env(
+    db_url: str, overrides: dict[str, Any], **settings_kwargs: Any
+) -> AsyncIterator[Env]:
+    pool = AsyncConnectionPool(db_url, open=False, min_size=1, max_size=24)
     await pool.open(wait=True)
-    settings = Settings(
-        database_url=SecretStr(db_url),
-        local_identity=True,
-        tail_poll_seconds=0.05,
-        deadline_seconds=20,
-    )
+    base: dict[str, Any] = {
+        "database_url": SecretStr(db_url),
+        "local_identity": True,
+        "tail_poll_seconds": 0.05,
+        "deadline_seconds": 20,
+    }
+    settings = Settings(**(base | settings_kwargs))
     store = PgStore(
-        pool, lease_seconds=settings.lease_seconds, max_attempts=settings.max_attempts
+        pool,
+        lease_seconds=settings.lease_seconds,
+        max_attempts=settings.max_attempts,
+        limit_overrides=overrides,
     )
     agent = FakeAgent(events=good_run())
     agent_client = httpx.AsyncClient(
@@ -204,7 +238,10 @@ async def env(db_url: str) -> AsyncIterator[Env]:
     deps = Deps(
         settings=settings,
         users=store,
+        links=store,
         sessions=store,
+        sweeper=store,
+        retention=store,
         quota=store,
         runs=store,
         run_events=store,

@@ -91,6 +91,8 @@ def test_healthz_needs_no_token_and_touches_no_database() -> None:
         ) as http:
             ok = await http.get("/healthz")
             assert ok.json() == {"status": "ok"}
+            alias = await http.get("/health")
+            assert alias.status_code == 200 and alias.json() == {"status": "ok"}
             return [
                 ok.status_code,
                 (await http.post("/healthz")).status_code,  # only GET is open
@@ -128,9 +130,12 @@ def test_mcp_accepts_only_listed_host_headers() -> None:
 
     async def status(allowed: list[str], host: str, token: bool = True) -> int:
         app = service.create_app(TOKEN, no_db, fake_embed, allowed_hosts=allowed)
-        async with app.router.lifespan_context(app), httpx2.AsyncClient(
-            transport=httpx2.ASGITransport(app=app), base_url="http://x"
-        ) as http:
+        async with (
+            app.router.lifespan_context(app),
+            httpx2.AsyncClient(
+                transport=httpx2.ASGITransport(app=app), base_url="http://x"
+            ) as http,
+        ):
             sent = {**headers, "Host": host}
             if not token:
                 sent.pop(cfg.TOKEN_HEADER)

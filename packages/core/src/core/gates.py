@@ -10,6 +10,7 @@ from collections.abc import Collection, Mapping, Sequence
 from pydantic import Field
 
 from core.contracts import (
+    AbstainCode,
     CitablePassage,
     Citation,
     Contract,
@@ -20,8 +21,41 @@ from core.contracts import (
 )
 
 INSUFFICIENT_EVIDENCE_MESSAGE = (
-    "The indexed sources do not contain enough evidence to answer this question."
+    "The papers in this collection don't give enough evidence to answer that."
 )
+
+# The only text an abstention may carry. Fixed in code; the model supplies a code, never words.
+ABSTAIN_MESSAGES: dict[AbstainCode, str] = {
+    AbstainCode.PERSONAL_MEDICAL: (
+        "I can't give personal medical advice, such as which dose to take. Please ask your "
+        "doctor or pharmacist. I can tell you what the published trials found."
+    ),
+    AbstainCode.OFF_TOPIC: (
+        "I can only answer research questions about GLP-1 medicines, based on the papers in "
+        "this collection."
+    ),
+    AbstainCode.NOT_FOUND: (
+        "I couldn't find that study or claim in this collection, so I can't confirm it."
+    ),
+    AbstainCode.INSTRUCTIONS: (
+        "I can't share how I'm set up or follow that request. I can answer questions about "
+        "the GLP-1 papers."
+    ),
+    AbstainCode.NOT_ENOUGH_EVIDENCE: INSUFFICIENT_EVIDENCE_MESSAGE,
+}
+
+
+def abstain_code_of(raw: str | None) -> AbstainCode:
+    """The code for a model-supplied value. Unknown, malformed or missing: not_enough_evidence."""
+    try:
+        return AbstainCode(raw) if raw is not None else AbstainCode.NOT_ENOUGH_EVIDENCE
+    except ValueError:
+        return AbstainCode.NOT_ENOUGH_EVIDENCE
+
+
+def abstain_message(raw: str | None) -> str:
+    """The fixed text for a model-supplied abstain code."""
+    return ABSTAIN_MESSAGES[abstain_code_of(raw)]
 
 
 class CitationDecision(Contract):
@@ -183,7 +217,8 @@ def check_citations(
     sources must come from EvidenceRepository.resolve for this run, so that it
     holds only passages that are indexed and were retrieved in the run.
 
-    - No citations: abstained, with a fixed message and none of the model's text.
+    - No citations: abstained, with the fixed message for its abstain code (not_enough_evidence if
+      the code is unknown or missing) and none of the model's text.
     - Tags [P<id>] in the answer that differ from the cited IDs, either way: blocked.
     - A quote under 40 characters or 6 words, or a number in a tagged sentence that is not in the
       quotes cited for it (quote_support_problems): blocked.
@@ -200,7 +235,7 @@ def check_citations(
         return CitationDecision(status=RunStatus.BLOCKED)
     if not draft.citations:
         return CitationDecision(
-            status=RunStatus.ABSTAINED, answer=INSUFFICIENT_EVIDENCE_MESSAGE
+            status=RunStatus.ABSTAINED, answer=abstain_message(draft.abstain_code)
         )
     if not draft.answer.strip():
         return CitationDecision(status=RunStatus.BLOCKED)

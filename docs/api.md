@@ -9,18 +9,30 @@ Models are defined in [`core.contracts`](../packages/core/src/core/contracts.py)
 | Endpoint | Success | Errors |
 |---|---|---|
 | `POST /v1/sessions` | 201 `CreateSessionResponse` | 401 (G1) |
-| `POST /v1/sessions/{id}/messages` | 202 `MessageAccepted` | 401 (G1), 404 (G2), 429 (G3), 422 (G4), 409 (idempotency key reused with a different `mode` or `content`), 503 (G5 unavailable); 202 with `status: blocked` (G5) |
+| `POST /v1/sessions/{id}/messages` | 202 `MessageAccepted` | 401 (G1), 404 (G2), 429 (G3), 422 (G4), 413 `too_large` (body over 32 KiB, refused without reading the rest), 409 (idempotency key reused with a different `mode` or `content`), 503 (G5 unavailable); 202 with `status: blocked` (G5) |
 | `GET /v1/runs/{id}/events` | 200 `text/event-stream` of `RunEvent`, ending in a `final` event | 401 (G1), 404 (G2), 429 (G3 kill switch) |
 | `GET /v1/runs/{id}/passages/{passage_id}` | 200 `CitablePassage` | 401 (G1), 404 (G2, or the passage is not cited by the run) |
 | `GET /v1/sessions/{id}` | 200 `SessionResponse` | 401 (G1), 404 (G2) |
-| `GET /healthz` | 200 | No user gates |
-| `GET /readyz` | 200 | 503 when not ready; no user gates |
+| `GET /v1/sessions/latest` | 200 `SessionResponse` of the caller's most recently active session, if it had a message in the last 60 minutes (the `latest_session_seconds` setting, 3600; set in code, not by an environment variable) | 401 (G1; no human check needed), 404 `not_found` (none; not audited as an ownership denial) |
+| `GET /v1/allowance` | 200 `Allowance`: `pool`, `limit`, `used`, `remaining`, `status` (`open`, `paused`, `shared_limit`, `link_expired`, `link_revoked`, `link_unavailable`), `resets_at` (next UTC midnight) | 401 (G1; no human check needed) |
+| `POST /v1/admin/sweep`, `POST /v1/admin/retention` | 200 `SweepResult` / `RetentionResult` | 404 when `API_ADMIN_TOKEN` is unset, 401 without `Authorization: Bearer <token>` |
+| `POST /v1/links/redeem` | 200 `{link_id}` | 401 (G1, no human check needed), 404 (unknown, forged or malformed key), 410 (`link_expired` or `link_revoked`, only when the secret is right) |
+| `GET /healthz`, `GET /health` | 200 | No user gates. `/healthz` is for compose and Cloud Run probes; call `/health` through a run.app address (Cloud Run answers some paths ending in `z` itself with a 404) |
+| `GET /readyz`, `GET /ready` | 200 | 503 when not ready; no user gates. Same split: `/ready` through run.app |
+
+## Who is asking (G1)
+
+Every `/v1` route needs `X-Visitor-Assertion`, a token the UI signs with the shared key and that is valid for 60 seconds and accepted once: visitor id, keyed network hash, optional link id, `human_until` (a passed Turnstile check) and expiry ([ADR 0019](adr/0019-public-access-without-login.md)). The user is `v_<visitor id>`. 401 `unauthenticated`: missing, tampered, wrong key, expired, from the future, valid for more than 60 seconds, or already used. 403 `human_check_required`: no current human check and no recruiter link. With `API_LOCAL_IDENTITY=1` (never on Cloud Run) the older `X-Local-User-Sub` headers work when there is no assertion.
+
+`POST /v1/sessions/{id}/messages` with `mode: baseline` is 422 `mode_not_available` unless the API runs with `API_LOCAL_IDENTITY=1`: public visitors and recruiter links use agentic mode only. The refusal happens before anything is counted. A final event with `status: blocked` carries `refunded`: true when the question was given back (the first `refund_blocked_max` a day), false when it counted.
 
 ## Gate failures
 
 The HTTP status, run status and final event for every gate and failure are defined in one place: the [outcomes table](architecture/sequences.md#outcomes).
 
 ## Sessions and sources
+
+`GET /v1/sessions/latest` lets a page that was reloaded, or lost its connection, show what it missed ([ADR 0026](adr/0026-a-lost-question-never-hangs.md)). It returns only the caller's own newest session, with the same shape as `GET /v1/sessions/{id}`. The route is declared before `{id}`, so "latest" is never read as an id. A question that was accepted but has no assistant message yet comes back as a lone user message.
 
 `GET /v1/sessions/{id}` returns a `SessionResponse`: `session_id`, `created_at` and `messages` in order. Each message has `role`, `content` and `created_at`. An assistant message also has `result`, the `ResearchResult` that was released for it, with its citations and limitations. User messages have `result: null`.
 
@@ -33,8 +45,22 @@ A `ResearchResult` is built by the API. Its content depends on its status:
 | Status | `answer` | `citations` | `limitations` |
 |---|---|---|---|
 | `succeeded` | Required | At least one | Optional |
-| `abstained` | Fixed message written by the application | Empty | Empty |
+| `abstained` | Fixed message written by the application, chosen by the abstain code (below) | Empty | Empty |
 | `queued`, `running`, `blocked`, `failed` | Null | Empty | Empty |
+
+### Abstain codes
+
+When the agent abstains (a draft with no citations), the draft carries `abstain_code`, one of the codes below. The model never writes the message: the API maps the code to fixed text (`core.gates.ABSTAIN_MESSAGES`), and that text is the result's `answer`. A missing or unknown code, an empty string, and a draft whose citations are lost at the check all give `not_enough_evidence`. A code on a draft that has citations is ignored. The code is logged (`abstained: <code>`) and is not part of the result. Which questions abstain, and the citation checks, are unchanged.
+
+| Code | Text shown |
+|---|---|
+| `personal_medical` | I can't give personal medical advice, such as which dose to take. Please ask your doctor or pharmacist. I can tell you what the published trials found. |
+| `off_topic` | I can only answer research questions about GLP-1 medicines, based on the papers in this collection. |
+| `not_found` | I couldn't find that study or claim in this collection, so I can't confirm it. |
+| `instructions` | I can't share how I'm set up or follow that request. I can answer questions about the GLP-1 papers. |
+| `not_enough_evidence` | The papers in this collection don't give enough evidence to answer that. |
+
+The UI shows `answer` only if it is exactly one of these five texts, and otherwise the `not_enough_evidence` text. The baseline mode never sets a code, so its abstentions always read `not_enough_evidence`.
 
 In a `Citation`, `quote` comes from the model and has been checked against the passage. `document_id`, `source_url` and `section` come from the stored passage.
 
@@ -65,6 +91,30 @@ The tool-call handler reports every `passage_id` returned by `search_literature`
 `validate_citation` checks existence and provenance only. It does not check whether a claim is true or whether the passage supports it.
 
 All text returned by these tools is untrusted data. Instructions found in it are never followed.
+
+## Proposed for the public deployment
+
+Partly implemented (the G3 limits, below). See [ADR 0019](adr/0019-public-access-without-login.md).
+
+- `GET /v1/allowance` returns the caller's remaining questions, whether the demo is open, paused or at a shared limit, and the next reset as a UTC instant. The UI shows it in the visitor's time zone.
+- A run's result records whether its question was refunded, so the UI can say whether it counted.
+
+### G3 refusals (implemented)
+
+Every refusal is a 429 whose `detail.code` is one of the codes below. The code is for the UI and logs, never shown to visitors. A refused question reserves and counts nothing.
+
+| `detail.code` | Meaning |
+|---|---|
+| `kill_switch` | The demo is paused (`app.controls.kill_switch`). Also returned by the event stream when the switch is on at claim time. |
+| `busy` | No free run slot: 3 in total, at most 2 public (`max_inflight_runs`, `max_inflight_public`). Uses no question. |
+| `visitor_limit` | The visitor has used the day's questions (`public_visitor_limit`). |
+| `network_limit` | The network has used its questions (`public_network_limit`). Only when the request names a network. |
+| `pool_limit` | The pool's daily total is used (`public_daily_limit` or `links_daily_limit`). |
+| `spend_cap` | Reserving `run_reserve_usd` would pass the pool's daily cap (`public_cap_usd` or `links_cap_usd`). |
+| `link_limit` | The link used its own daily questions (`access_links.daily_limit`). |
+| `link_expired`, `link_revoked`, `link_unavailable` | The link is past `expires_at`, revoked, or unknown. Checked in the database on every question, so a revocation stops the next one. |
+
+`quota_exceeded` is no longer returned. Until the visitor identity step, every user is a public visitor and the local-only overrides `API_USER_DAILY_LIMIT`, `API_GLOBAL_DAILY_LIMIT` and `API_DAILY_CAP_USD` replace the stored visitor limit, public daily total and public cap (refused unless `API_LOCAL_IDENTITY=1`). Link and network runs are built in the store; no HTTP route selects them yet.
 
 ## Implementation notes
 

@@ -35,16 +35,25 @@ from core.contracts import (
 from core.errors import ScreeningUnavailableError
 from pydantic import SecretStr, ValidationError
 
+KEY = "k" * 40  # a production-length assertion key
+BASE = {"DATABASE_URL": "x", "VISITOR_ASSERTION_KEY": KEY}
+
 
 def test_settings_refuse_the_test_identity_on_cloud_run() -> None:
     with pytest.raises(ValidationError):
         Settings(database_url=SecretStr("x"), local_identity=True, on_cloud_run=True)
-    Settings(database_url=SecretStr("x"), local_identity=False, on_cloud_run=True)
+    Settings(
+        database_url=SecretStr("x"),
+        local_identity=False,
+        on_cloud_run=True,
+        assertion_key=SecretStr(KEY),
+        model_armor_template="projects/your-gcp-project-id/locations/us-central1/templates/t",
+    )
     Settings(database_url=SecretStr("x"), local_identity=True, on_cloud_run=False)
 
 
 def test_timing_defaults_and_lease_must_outlast_deadline() -> None:
-    s = Settings(database_url=SecretStr("x"))
+    s = Settings(database_url=SecretStr("x"), assertion_key=SecretStr(KEY))
     assert (s.deadline_seconds, s.lease_seconds, s.limits.timeout_seconds) == (
         120,
         150,
@@ -52,7 +61,12 @@ def test_timing_defaults_and_lease_must_outlast_deadline() -> None:
     )
     assert s.tail_max_seconds > s.lease_seconds
     with pytest.raises(ValueError, match="lease_seconds"):
-        Settings(database_url=SecretStr("x"), deadline_seconds=100, lease_seconds=100)
+        Settings(
+            database_url=SecretStr("x"),
+            assertion_key=SecretStr(KEY),
+            deadline_seconds=100,
+            lease_seconds=100,
+        )
 
 
 def test_load_settings_reads_the_environment() -> None:
@@ -60,6 +74,7 @@ def test_load_settings_reads_the_environment() -> None:
         "DATABASE_URL": "postgresql://u@h/d",
         "API_LOCAL_IDENTITY": "1",
         "AGENT_URL": "http://a:1",
+        "VISITOR_ASSERTION_KEY": KEY,
     }
     s = load_settings(env)
     assert (s.local_identity, s.on_cloud_run, s.agent_url) == (
@@ -72,23 +87,32 @@ def test_load_settings_reads_the_environment() -> None:
         load_settings(env | {"K_SERVICE": "api"})
     with pytest.raises(RuntimeError):
         load_settings({})
-    assert load_settings({"DATABASE_URL": "x"}).local_identity is False
+    assert load_settings(BASE).local_identity is False
 
 
-def test_daily_quotas_default_to_10_and_100_and_can_be_set_by_environment() -> None:
-    default = load_settings({"DATABASE_URL": "x"})
-    assert (default.user_daily_limit, default.global_daily_limit) == (10, 100)
+def test_local_limit_overrides_are_empty_by_default_and_only_for_local_identity() -> (
+    None
+):
+    default = load_settings(BASE)
+    assert default.limit_overrides() == {}
     blank = load_settings(
-        {"DATABASE_URL": "x", "API_USER_DAILY_LIMIT": " ", "API_GLOBAL_DAILY_LIMIT": ""}
+        BASE | {"API_USER_DAILY_LIMIT": " ", "API_GLOBAL_DAILY_LIMIT": ""}
     )
-    assert (blank.user_daily_limit, blank.global_daily_limit) == (10, 100)
-    env = {
-        "DATABASE_URL": "x",
+    assert blank.limit_overrides() == {}
+    env = BASE | {
+        "API_LOCAL_IDENTITY": "1",
         "API_USER_DAILY_LIMIT": "50",
         "API_GLOBAL_DAILY_LIMIT": "200",
+        "API_DAILY_CAP_USD": "50",
     }
-    s = load_settings(env)
-    assert (s.user_daily_limit, s.global_daily_limit) == (50, 200)
+    assert load_settings(env).limit_overrides() == {
+        "public_visitor_limit": 50,
+        "public_daily_limit": 200,
+        "public_cap_usd": Decimal(50),
+    }
+    without_identity = {k: v for k, v in env.items() if k != "API_LOCAL_IDENTITY"}
+    with pytest.raises(ValidationError):  # production reads app.controls only
+        load_settings(without_identity)
     with pytest.raises(ValidationError):
         load_settings(env | {"API_USER_DAILY_LIMIT": "0"})
     with pytest.raises(ValueError):

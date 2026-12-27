@@ -8,15 +8,19 @@ from uuid import UUID
 from core.contracts import (
     AgentContext,
     AgentEvent,
+    Allowance,
     CitablePassage,
     Claim,
     CreateSessionResponse,
     LoadedSession,
+    PoolName,
     ResearchResult,
+    RetentionResult,
     Run,
     RunEvent,
     RunLimits,
     StageEvent,
+    SweepResult,
     ToolEvent,
 )
 from core.tools import SearchLiteratureInput, SearchLiteratureOutput
@@ -46,7 +50,11 @@ class Screener(Protocol):
 class AuditLog(Protocol):
     async def record(
         self,
-        event_type: Literal["authentication_failed", "ownership_denied"],
+        event_type: Literal[
+            "authentication_failed",
+            "ownership_denied",
+            "link_redeem_failed",
+        ],
         user_id: str | None = None,
         session_id: UUID | None = None,
         run_id: UUID | None = None,
@@ -60,11 +68,24 @@ class AuditLog(Protocol):
 
 
 class UserRepository(Protocol):
-    async def upsert(self, user_id: str, email: str) -> None:
+    async def upsert(self, user_id: str, email: str | None) -> None:
         """Create the user, or update the email of an existing one.
 
-        user_id and email come from the verified IAP JWT (G1). Does not change the
-        role of an existing user.
+        user_id comes from the verified assertion (G1). A public visitor has no email (None),
+        and None never erases a stored one. Does not change the role of an existing user.
+        """
+        ...
+
+
+LinkCheck = Literal["ok", "unknown", "expired", "revoked"]
+
+
+class LinkRepository(Protocol):
+    async def redeem_link(self, link_id: UUID, secret_sha256: str) -> LinkCheck:
+        """Check a recruiter link's secret hash, expiry and revocation.
+
+        "unknown" covers both an unknown link and a wrong secret, so a forged key tells nothing.
+        "expired" and "revoked" are returned only when the secret is right.
         """
         ...
 
@@ -85,7 +106,15 @@ class SessionRepository(Protocol):
         """
         ...
 
-    async def load_agent_context(self, session_id: UUID, user_id: str) -> AgentContext | None:
+    async def latest(self, user_id: str, within_seconds: int) -> LoadedSession | None:
+        """The owner's most recently active session (newest message), loaded like `load`, if it
+        had a message in the last `within_seconds`; otherwise None. Only the caller's own data:
+        this is how a reloaded page finds the answer to a question it lost track of."""
+        ...
+
+    async def load_agent_context(
+        self, session_id: UUID, user_id: str
+    ) -> AgentContext | None:
         """Load the history that may be given to the agent, for the owner.
 
         Includes only messages whose run is succeeded or abstained, so that a
@@ -106,6 +135,21 @@ class QuotaRepository(Protocol):
 
     async def kill_switch_engaged(self) -> bool:
         """Return the current setting. Must not be cached across requests."""
+        ...
+
+    async def allowance(
+        self,
+        user_id: str,
+        *,
+        link_id: UUID | None = None,
+        network_hash: str | None = None,
+    ) -> Allowance:
+        """What the caller may still ask today, read without locking or counting anything.
+
+        A recruiter link (link_id) is judged on the link's own row and the links pool; anyone
+        else on the visitor, network and public pool. Reads the settings row, so a setting
+        changed by an operator shows at once.
+        """
         ...
 
 
@@ -132,19 +176,26 @@ class RunRepository(Protocol):
         idempotency_key: str,
         mode: Literal["baseline", "agentic"],
         content: str,
+        *,
+        pool: PoolName = "public",
+        link_id: UUID | None = None,
+        network_hash: str | None = None,
     ) -> Run:
         """Create a queued, unscreened run, idempotently on (session_id, idempotency_key).
 
-        For a new pair, one transaction reserves one question from the user's and
-        the global quota for the current UTC day, inserts the run and inserts
-        content as the run's user message. If either limit is reached, raises
-        core.errors.QuotaExceededError and none of the three happens.
+        For a new pair, one transaction (ADR 0019) checks, in this order: the kill switch,
+        the busy limit (3 runs in flight, at most 2 public), the question counts (public pool:
+        the visitor user_id, then the network_hash if given, then the pool total; links pool:
+        the link, then the pool total) and the spend cap (it reserves the per-run maximum
+        against the pool's cap). All limits are read from app.controls inside the transaction.
+        If any check fails it raises a core.errors.RefusedError subclass with its own code, and
+        nothing is counted, reserved or stored. Otherwise it inserts the run and content as the
+        run's user message.
 
         If the pair was already used with the same mode and content, returns the
-        existing run unchanged and reserves nothing, even when the quota is used
-        up. If mode or content differs, raises core.errors.IdempotencyConflictError
-        and changes nothing. Content is compared exactly, through a stored SHA-256
-        of its UTF-8 bytes.
+        existing run unchanged and counts nothing, even when a limit is used up. If mode or
+        content differs, raises core.errors.IdempotencyConflictError and changes nothing.
+        Content is compared exactly, through a stored SHA-256 of its UTF-8 bytes.
 
         Of concurrent calls with the same pair, at most one creates a run.
         Does not check session ownership. Call SessionRepository.load first.
@@ -193,13 +244,26 @@ class RunRepository(Protocol):
         """
         ...
 
-    async def update_status(self, run_id: UUID, lease_token: UUID, result: ResearchResult) -> Run:
+    async def was_refunded(self, run_id: UUID) -> bool | None:
+        """Whether the run's question was given back (True), counted (False), or the run does
+        not exist or is not settled yet (None)."""
+        ...
+
+    async def update_status(
+        self, run_id: UUID, lease_token: UUID, result: ResearchResult
+    ) -> Run:
         """Finish a running run with result, and release its lease.
 
         One transaction sets the run's status to result.status and, for succeeded
         and abstained, inserts the run's assistant message with result.answer as
         its content and result stored beside it. result must have a terminal
         status and this run_id, else ValueError.
+
+        In the same transaction the run's budget is settled, exactly once (ADR 0019): the
+        reserve is replaced by the run's recorded cost, in the pool's spend. A failed run
+        (a system error) is refunded from the question counts; a blocked run (G6 or G7) is
+        refunded at most refund_blocked_max times a day per visitor or link. The cost
+        always stays in the cap.
 
         Raises core.errors.LeaseLostError, changing nothing, unless lease_token is
         the run's current token and the lease is live.
@@ -221,6 +285,32 @@ class RunRepository(Protocol):
         and no content for blocked and failed. None if the run does not exist or
         has not finished. Does not check ownership.
         """
+        ...
+
+
+class RunSweeper(Protocol):
+    """Settles runs that were abandoned or never claimed. Scheduled later (Cloud Scheduler)."""
+
+    async def sweep_abandoned(self) -> SweepResult:
+        """Fail and settle runs that nobody is driving, and settle finished unsettled runs.
+
+        A queued run older than the abandon time and a running run whose lease expired
+        longer ago than that are failed, and their reserve is replaced by their recorded
+        cost. The question still counts (the visitor left: no refund). A run that already
+        finished normally is not settled twice, whichever of the two gets there first.
+        """
+        ...
+
+
+class RetentionJob(Protocol):
+    """Deletes what ADR 0019 says to forget. Never called on its own: an operator or a
+    scheduler with credentials starts it."""
+
+    async def purge_expired(self) -> RetentionResult:
+        """Delete anonymous visitors' sessions older than retention_days (cascading to their
+        messages, runs, events and evidence), then visitors with no sessions left, and clear
+        network hashes older than network_hash_days. Runs that are not settled are kept. Users
+        who are not anonymous visitors (ids not starting with v_) are never touched."""
         ...
 
 
@@ -266,8 +356,9 @@ class EvidenceRepository(Protocol):
         """
         ...
 
-
-    async def get_cited_passage(self, run_id: UUID, passage_id: int) -> CitablePassage | None:
+    async def get_cited_passage(
+        self, run_id: UUID, passage_id: int
+    ) -> CitablePassage | None:
         """Return a passage for the source viewer.
 
         Returns it only if the run's released result cites passage_id and the

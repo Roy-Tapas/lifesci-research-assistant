@@ -2,10 +2,19 @@
 
 Every method is atomic. Lease and quota decisions use the database clock (now()). The lease check
 and the write that depends on it are one statement or one locked transaction.
+
+G3 (ADR 0019). A new run is admitted in one transaction that first locks the single settings row
+(so submissions are serialized and every limit is read fresh), then checks the kill switch, the
+busy limit, the question counts and the spend reserve, and refuses with its own error if any
+fails, which rolls everything back. Settling and refunding take their rows in the same order as
+admission (subject, network, pool, spend), so they cannot deadlock with it, and run exactly once,
+guarded by app.runs.settled_at.
 """
 
 import hashlib
-from collections.abc import Collection
+import hmac
+from collections.abc import Collection, Mapping
+from dataclasses import dataclass, replace
 from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID, uuid4
@@ -13,25 +22,40 @@ from uuid import UUID, uuid4
 from core.contracts import (
     AgentContext,
     AgentMessage,
+    Allowance,
     CitablePassage,
     Claim,
     CreateSessionResponse,
     LoadedSession,
+    PoolName,
     ResearchResult,
+    RetentionResult,
     Run,
     RunEvent,
     RunStatus,
     SessionMessage,
     StageEvent,
+    SweepResult,
     ToolEvent,
 )
 from core.errors import (
+    BusyError,
     IdempotencyConflictError,
     KillSwitchEngagedError,
     LeaseLostError,
+    LinkExpiredError,
+    LinkLimitError,
+    LinkRevokedError,
+    LinkUnavailableError,
+    NetworkLimitError,
+    PoolLimitError,
     QuotaExceededError,
+    SpendCapError,
+    VisitorLimitError,
 )
+from core.ports import LinkCheck
 from psycopg import AsyncConnection
+from psycopg.errors import ForeignKeyViolation
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 
@@ -79,18 +103,34 @@ def passage_from(row: tuple[Any, ...]) -> CitablePassage:
     )
 
 
-RESERVE_USER_SQL = (
-    "INSERT INTO app.usage (user_id, day, questions)"
-    " VALUES (%s, (now() AT TIME ZONE 'utc')::date, 1)"
-    " ON CONFLICT (user_id, day) DO UPDATE SET questions = app.usage.questions + 1"
-    " WHERE app.usage.questions < %s RETURNING questions"
+TODAY = "(now() AT TIME ZONE 'utc')::date"
+CONTROL_COLS = (
+    "kill_switch, public_visitor_limit, public_network_limit, public_daily_limit, "
+    "public_cap_usd, links_daily_limit, links_cap_usd, run_reserve_usd, max_inflight_runs, "
+    "max_inflight_public, refund_blocked_max, abandon_after_seconds"
 )
-RESERVE_GLOBAL_SQL = (
-    "INSERT INTO app.usage_global (day, questions)"
-    " VALUES ((now() AT TIME ZONE 'utc')::date, 1)"
-    " ON CONFLICT (day) DO UPDATE SET questions = app.usage_global.questions + 1"
-    " WHERE app.usage_global.questions < %s RETURNING questions"
-)
+# Why a run is being settled: see PgStore.settle_run.
+Outcome = Literal["ok", "g5", "blocked", "failed", "abandoned", "unstarted"]
+
+
+@dataclass(frozen=True)
+class Controls:
+    """The settings row of app.controls (ADR 0019). Read inside each G3 transaction."""
+
+    kill_switch: bool
+    public_visitor_limit: int
+    public_network_limit: int
+    public_daily_limit: int
+    public_cap_usd: Decimal
+    links_daily_limit: int
+    links_cap_usd: Decimal
+    run_reserve_usd: Decimal
+    max_inflight_runs: int
+    max_inflight_public: int
+    refund_blocked_max: int
+    abandon_after_seconds: int
+
+
 PASSAGE_SQL = (
     "SELECT p.passage_id, p.document_id, p.section, d.source_url, p.text "
     "FROM knowledge.passages p JOIN knowledge.documents d USING (document_id)"
@@ -105,16 +145,16 @@ class PgStore:
         self,
         pool: AsyncConnectionPool,
         *,
-        user_daily_limit: int = 10,
-        global_daily_limit: int = 100,
         lease_seconds: int = 90,
         max_attempts: int = 2,
+        limit_overrides: Mapping[str, Any] | None = None,
     ) -> None:
         self.pool = pool
-        self.user_daily_limit = user_daily_limit
-        self.global_daily_limit = global_daily_limit
         self.lease_seconds = lease_seconds
         self.max_attempts = max_attempts
+        # Local development only (API_LOCAL_IDENTITY): values that replace the same-named setting
+        # of app.controls, for example public_visitor_limit. Empty in production.
+        self.limit_overrides: dict[str, Any] = dict(limit_overrides or {})
 
     async def ready(self) -> bool:
         try:
@@ -128,7 +168,9 @@ class PgStore:
 
     async def record(
         self,
-        event_type: Literal["authentication_failed", "ownership_denied"],
+        event_type: Literal[
+            "authentication_failed", "ownership_denied", "link_redeem_failed"
+        ],
         user_id: str | None = None,
         session_id: UUID | None = None,
         run_id: UUID | None = None,
@@ -140,13 +182,30 @@ class PgStore:
                 (user_id, event_type, session_id, run_id),
             )
 
-    async def upsert(self, user_id: str, email: str) -> None:
+    async def upsert(self, user_id: str, email: str | None) -> None:
         async with self.pool.connection() as conn:
             await conn.execute(
                 "INSERT INTO app.users (user_id, email) VALUES (%s, %s)"
-                " ON CONFLICT (user_id) DO UPDATE SET email = EXCLUDED.email",
+                " ON CONFLICT (user_id) DO UPDATE"
+                " SET email = coalesce(EXCLUDED.email, app.users.email)",
                 (user_id, email),
             )
+
+    # LinkRepository
+
+    async def redeem_link(self, link_id: UUID, secret_sha256: str) -> LinkCheck:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT secret_sha256, revoked, expires_at <= now() FROM app.access_links"
+                " WHERE link_id = %s",
+                (link_id,),
+            )
+            row = await cur.fetchone()
+        if row is None or not hmac.compare_digest(row[0], secret_sha256):
+            return "unknown"
+        if row[1]:
+            return "revoked"
+        return "expired" if row[2] else "ok"
 
     # SessionRepository
 
@@ -169,6 +228,18 @@ class PgStore:
         )
         row = await cur.fetchone()
         return None if row is None else str(row[0])
+
+    async def latest(self, user_id: str, within_seconds: int) -> LoadedSession | None:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT m.session_id FROM app.messages m"
+                " JOIN app.sessions s ON s.session_id = m.session_id"
+                " WHERE s.user_id = %s AND m.created_at > now() - make_interval(secs => %s)"
+                " ORDER BY m.message_id DESC LIMIT 1",
+                (user_id, within_seconds),
+            )
+            found = await cur.fetchone()
+        return None if found is None else await self.load(found[0], user_id)
 
     async def load(self, session_id: UUID, user_id: str) -> LoadedSession | None:
         async with self.pool.connection() as conn:
@@ -235,6 +306,406 @@ class PgStore:
             row = await cur.fetchone()
         return bool(row and row[0])
 
+    async def allowance(
+        self,
+        user_id: str,
+        *,
+        link_id: UUID | None = None,
+        network_hash: str | None = None,
+    ) -> Allowance:
+        async with self.pool.connection() as conn:
+            c = await self._controls(conn, lock=False)
+            cur = await conn.execute(
+                f"SELECT (({TODAY} + 1)::timestamp AT TIME ZONE 'utc')"
+            )
+            row = await cur.fetchone()
+            assert row is not None
+            resets_at = row[0]
+            pool: PoolName = "links" if link_id else "public"
+            kind, subject = ("link", str(link_id)) if link_id else ("visitor", user_id)
+            cur = await conn.execute(
+                f"SELECT questions FROM app.subject_usage"
+                f" WHERE kind = %s AND subject = %s AND day = {TODAY}",
+                (kind, subject),
+            )
+            found = await cur.fetchone()
+            used = int(found[0]) if found else 0
+            limit = c.public_visitor_limit
+            status: Literal[
+                "open",
+                "paused",
+                "shared_limit",
+                "link_expired",
+                "link_revoked",
+                "link_unavailable",
+            ] = "open"
+            if link_id:
+                cur = await conn.execute(
+                    "SELECT daily_limit, revoked, expires_at <= now() FROM app.access_links"
+                    " WHERE link_id = %s",
+                    (link_id,),
+                )
+                link = await cur.fetchone()
+                if link is None:
+                    limit, status = 0, "link_unavailable"
+                else:
+                    limit = int(link[0])
+                    if link[1]:
+                        status = "link_revoked"
+                    elif link[2]:
+                        status = "link_expired"
+            if status == "open" and c.kill_switch:
+                status = "paused"
+            if status == "open" and await self._shared_limit_reached(
+                conn, c, pool, network_hash
+            ):
+                status = "shared_limit"
+        return Allowance(
+            pool=pool,
+            limit=limit,
+            used=used,
+            remaining=max(0, limit - used),
+            status=status,
+            resets_at=resets_at,
+        )
+
+    async def _shared_limit_reached(
+        self,
+        conn: AsyncConnection,
+        c: Controls,
+        pool: PoolName,
+        network_hash: str | None,
+    ) -> bool:
+        """Whether a limit shared with others stops this caller: the pool total, the pool's
+        spend cap, or (public only) the network."""
+        cur = await conn.execute(
+            f"SELECT coalesce((SELECT questions FROM app.pool_usage"
+            f"                 WHERE pool = %s AND day = {TODAY}), 0),"
+            f" coalesce((SELECT reserved_usd + spent_usd FROM app.spend"
+            f"           WHERE pool = %s AND day = {TODAY}), 0)",
+            (pool, pool),
+        )
+        row = await cur.fetchone()
+        assert row is not None
+        questions, spend = row
+        total, cap = (
+            (c.links_daily_limit, c.links_cap_usd)
+            if pool == "links"
+            else (c.public_daily_limit, c.public_cap_usd)
+        )
+        if questions >= total or spend + c.run_reserve_usd > cap:
+            return True
+        if pool == "public" and network_hash:
+            cur = await conn.execute(
+                f"SELECT questions FROM app.subject_usage"
+                f" WHERE kind = 'network' AND subject = %s AND day = {TODAY}",
+                (network_hash,),
+            )
+            net = await cur.fetchone()
+            return bool(net and net[0] >= c.public_network_limit)
+        return False
+
+    async def was_refunded(self, run_id: UUID) -> bool | None:
+        async with self.pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT settled_at IS NOT NULL, refund_kind FROM app.runs WHERE run_id = %s",
+                (run_id,),
+            )
+            row = await cur.fetchone()
+        if row is None or not row[0]:
+            return None
+        return row[1] is not None
+
+    async def purge_expired(self) -> RetentionResult:
+        async with self.pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                "SELECT retention_days, network_hash_days FROM app.controls"
+            )
+            row = await cur.fetchone()
+            assert row is not None
+            keep_days, hash_days = row
+            cur = await conn.execute(
+                "DELETE FROM app.sessions s WHERE starts_with(s.user_id, 'v_')"
+                " AND s.created_at < now() - make_interval(days => %s)"
+                " AND NOT EXISTS (SELECT 1 FROM app.runs r WHERE r.session_id = s.session_id"
+                "                 AND r.settled_at IS NULL) RETURNING 1",
+                (keep_days,),
+            )
+            sessions = len(await cur.fetchall())
+            cur = await conn.execute(
+                "DELETE FROM app.users u WHERE starts_with(u.user_id, 'v_')"
+                " AND u.created_at < now() - make_interval(days => %s)"
+                " AND NOT EXISTS (SELECT 1 FROM app.sessions s WHERE s.user_id = u.user_id)"
+                " RETURNING 1",
+                (keep_days,),
+            )
+            visitors = len(await cur.fetchall())
+            cur = await conn.execute(
+                "UPDATE app.runs SET network_hash = NULL WHERE network_hash IS NOT NULL"
+                " AND created_at < now() - make_interval(days => %s) RETURNING 1",
+                (hash_days,),
+            )
+            hashes = len(await cur.fetchall())
+            await conn.execute(
+                f"DELETE FROM app.subject_usage WHERE (kind = 'network' AND day <"
+                f" {TODAY} - %s) OR day < {TODAY} - %s",
+                (hash_days, keep_days),
+            )
+        return RetentionResult(
+            sessions_deleted=sessions,
+            visitors_deleted=visitors,
+            network_hashes_cleared=hashes,
+        )
+
+    async def _controls(self, conn: AsyncConnection, *, lock: bool) -> Controls:
+        """The settings, with local overrides. lock=True takes the row lock that serializes
+        admissions, so concurrent submissions cannot both pass a count, a slot or a cap."""
+        cur = await conn.execute(
+            f"SELECT {CONTROL_COLS} FROM app.controls" + (" FOR UPDATE" if lock else "")  # type: ignore[arg-type]
+        )
+        row = await cur.fetchone()
+        assert row is not None, "app.controls has no row"
+        controls = Controls(*row)
+        return (
+            replace(controls, **self.limit_overrides)
+            if self.limit_overrides
+            else controls
+        )
+
+    async def _check_busy(
+        self, conn: AsyncConnection, c: Controls, pool: PoolName, run_id: UUID
+    ) -> None:
+        """Runs in flight: queued and not yet abandoned, or running under a live lease. A public
+        question needs a free slot in total and for the public pool; a link question needs a
+        free slot in total, so one slot is always left for recruiter links."""
+        cur = await conn.execute(
+            "SELECT count(*) FILTER (WHERE pool = 'public'), count(*) FROM app.runs"
+            " WHERE run_id <> %s AND settled_at IS NULL AND ("
+            " (status = 'queued' AND created_at > now() - make_interval(secs => %s))"
+            " OR (status = 'running' AND lease_expires_at > now()))",
+            (run_id, c.abandon_after_seconds),
+        )
+        row = await cur.fetchone()
+        assert row is not None
+        public_in_flight, in_flight = row
+        if in_flight >= c.max_inflight_runs:
+            raise BusyError
+        if pool == "public" and public_in_flight >= c.max_inflight_public:
+            raise BusyError
+
+    async def _bump(
+        self,
+        conn: AsyncConnection,
+        kind: Literal["visitor", "network", "link"],
+        subject: str,
+        limit: int,
+        refusal: type[QuotaExceededError],
+    ) -> None:
+        if limit <= 0:  # an INSERT would pass the first question without checking
+            raise refusal
+        cur = await conn.execute(
+            f"INSERT INTO app.subject_usage (kind, subject, day, questions)"
+            f" VALUES (%s, %s, {TODAY}, 1)"
+            f" ON CONFLICT (kind, subject, day) DO UPDATE"
+            f" SET questions = app.subject_usage.questions + 1"
+            f" WHERE app.subject_usage.questions < %s RETURNING questions",
+            (kind, subject, limit),
+        )
+        if await cur.fetchone() is None:
+            raise refusal
+
+    async def _bump_pool(
+        self, conn: AsyncConnection, pool: PoolName, limit: int
+    ) -> None:
+        if limit <= 0:
+            raise PoolLimitError
+        cur = await conn.execute(
+            f"INSERT INTO app.pool_usage (pool, day, questions)"
+            f" VALUES (%s, {TODAY}, 1)"
+            f" ON CONFLICT (pool, day) DO UPDATE"
+            f" SET questions = app.pool_usage.questions + 1"
+            f" WHERE app.pool_usage.questions < %s RETURNING questions",
+            (pool, limit),
+        )
+        if await cur.fetchone() is None:
+            raise PoolLimitError
+
+    async def _check_link(self, conn: AsyncConnection, link_id: UUID | None) -> int:
+        """The link's daily allowance. Raises if it is unknown, revoked or expired."""
+        if link_id is None:
+            raise LinkUnavailableError
+        cur = await conn.execute(
+            "SELECT daily_limit, revoked, expires_at <= now() FROM app.access_links"
+            " WHERE link_id = %s",
+            (link_id,),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            raise LinkUnavailableError
+        if row[1]:
+            raise LinkRevokedError
+        if row[2]:
+            raise LinkExpiredError
+        return int(row[0])
+
+    async def _reserve(
+        self, conn: AsyncConnection, pool: PoolName, reserve: Decimal, cap: Decimal
+    ) -> None:
+        """Reserve the run's maximum cost against the pool's cap for today."""
+        if reserve > cap:  # the INSERT below would not check a first row
+            raise SpendCapError
+        cur = await conn.execute(
+            f"INSERT INTO app.spend (pool, day, reserved_usd, spent_usd)"
+            f" VALUES (%s, {TODAY}, %s, 0)"
+            f" ON CONFLICT (pool, day) DO UPDATE"
+            f" SET reserved_usd = app.spend.reserved_usd + %s"
+            f" WHERE app.spend.reserved_usd + app.spend.spent_usd + %s <= %s"
+            f" RETURNING reserved_usd",
+            (pool, reserve, reserve, reserve, cap),
+        )
+        if await cur.fetchone() is None:
+            raise SpendCapError
+
+    async def settle_run(self, run_id: UUID, outcome: Outcome) -> bool:
+        """Settle one run's budget in its own transaction. True if this call did it."""
+        async with self.pool.connection() as conn, conn.transaction():
+            return await self._settle(conn, run_id, outcome)
+
+    async def _settle(
+        self, conn: AsyncConnection, run_id: UUID, outcome: Outcome
+    ) -> bool:
+        """Replace the run's reserve by its recorded cost, and refund its question if it earns one.
+
+        Exactly once: the first caller sets settled_at and does the work; any other caller (a
+        second finish, the sweep) finds it set and does nothing. outcome:
+        ok (succeeded or abstained), g5 (blocked before any model call: counts), blocked (G6 or
+        G7: refunded up to refund_blocked_max a day), failed (a system error: always refunded),
+        unstarted (screened and accepted, but no worker ever claimed it, so no run started:
+        refunded under the same daily cap as blocked, so it cannot be used to get past the limits),
+        abandoned (a run that started and then nobody drove it: counts). The cost is kept in the
+        cap in every case.
+        """
+        cur = await conn.execute(
+            "UPDATE app.runs SET settled_at = now() WHERE run_id = %s AND settled_at IS NULL"
+            " RETURNING pool, link_id, network_hash, quota_day, reserved_usd, est_cost_usd,"
+            " session_id",
+            (run_id,),
+        )
+        row = await cur.fetchone()
+        if row is None:
+            return False
+        pool, link_id, network_hash, day, reserved, cost, session_id = row
+        refund: Literal["system_error", "blocked"] | None = None
+        if outcome in ("failed", "blocked", "unstarted"):
+            c = await self._controls(conn, lock=False)
+            if pool == "links":
+                kind, subject = "link", str(link_id)
+            else:
+                cur = await conn.execute(
+                    "SELECT user_id FROM app.sessions WHERE session_id = %s",
+                    (session_id,),
+                )
+                owner = await cur.fetchone()
+                assert owner is not None
+                kind, subject = "visitor", str(owner[0])
+            # Rows are taken in the order of admission: subject, network, pool, spend.
+            if outcome == "failed":
+                cur = await conn.execute(
+                    "UPDATE app.subject_usage SET questions = GREATEST(questions - 1, 0)"
+                    " WHERE kind = %s AND subject = %s AND day = %s RETURNING questions",
+                    (kind, subject, day),
+                )
+                granted = await cur.fetchone() is not None
+                refund = "system_error"
+            else:  # blocked or unstarted: both draw on the same daily allowance of refunds
+                cur = await conn.execute(
+                    "UPDATE app.subject_usage SET questions = GREATEST(questions - 1, 0),"
+                    " refunds_blocked = refunds_blocked + 1"
+                    " WHERE kind = %s AND subject = %s AND day = %s AND refunds_blocked < %s"
+                    " RETURNING questions",
+                    (kind, subject, day, c.refund_blocked_max),
+                )
+                granted = await cur.fetchone() is not None
+                # The column and the label predate "unstarted"; its kind is a system error.
+                refund = "blocked" if outcome == "blocked" else "system_error"
+            if granted:
+                if network_hash:
+                    await conn.execute(
+                        "UPDATE app.subject_usage SET questions = GREATEST(questions - 1, 0)"
+                        " WHERE kind = 'network' AND subject = %s AND day = %s",
+                        (network_hash, day),
+                    )
+                await conn.execute(
+                    "UPDATE app.pool_usage SET questions = GREATEST(questions - 1, 0)"
+                    " WHERE pool = %s AND day = %s",
+                    (pool, day),
+                )
+                await conn.execute(
+                    "UPDATE app.runs SET refund_kind = %s WHERE run_id = %s",
+                    (refund, run_id),
+                )
+        await conn.execute(
+            "INSERT INTO app.spend (pool, day, reserved_usd, spent_usd) VALUES (%s, %s, 0, %s)"
+            " ON CONFLICT (pool, day) DO UPDATE SET"
+            " reserved_usd = GREATEST(app.spend.reserved_usd - %s, 0),"
+            " spent_usd = app.spend.spent_usd + %s",
+            (pool, day, cost, reserved, cost),
+        )
+        return True
+
+    async def sweep_abandoned(self) -> SweepResult:
+        """Fail runs nobody is driving and settle them; settle finished runs left unsettled.
+
+        Each run is handled in its own transaction. The state change locks the run's row, so a
+        sweep racing with a normal finish either fails the run first (the finish then loses
+        its lease) or finds it already finished; settle runs once either way.
+        """
+        async with self.pool.connection() as conn:
+            c = await self._controls(conn, lock=False)
+            cur = await conn.execute(
+                "SELECT run_id FROM app.runs WHERE settled_at IS NULL AND ("
+                " status IN ('succeeded', 'abstained', 'blocked', 'failed')"
+                " OR (status = 'queued' AND created_at < now() - make_interval(secs => %s))"
+                " OR (status = 'running'"
+                "     AND lease_expires_at < now() - make_interval(secs => %s)))"
+                " ORDER BY created_at",
+                (c.abandon_after_seconds, c.abandon_after_seconds),
+            )
+            candidates = [r[0] for r in await cur.fetchall()]
+        failed = settled = 0
+        for run_id in candidates:
+            async with self.pool.connection() as conn, conn.transaction():
+                cur = await conn.execute(
+                    "SELECT status FROM app.runs WHERE run_id = %s AND settled_at IS NULL"
+                    " FOR UPDATE",
+                    (run_id,),
+                )
+                before = await cur.fetchone()
+                cur = await conn.execute(
+                    "UPDATE app.runs SET status = 'failed', lease_token = NULL,"
+                    " lease_expires_at = NULL, finished_at = now()"
+                    " WHERE run_id = %s AND settled_at IS NULL AND ("
+                    " (status = 'queued' AND created_at < now() - make_interval(secs => %s))"
+                    " OR (status = 'running'"
+                    "     AND lease_expires_at < now() - make_interval(secs => %s)))"
+                    " RETURNING screened",
+                    (run_id, c.abandon_after_seconds, c.abandon_after_seconds),
+                )
+                found = await cur.fetchone()
+                failed += 1 if found else 0
+                # A run that never got a screening verdict is the system's failure, not the
+                # visitor's: the screener was down (or this API stopped) during the request that
+                # made it. A run that was screened but never claimed never started: the page lost
+                # it, so it is given back (under the daily cap). A run that was claimed and then
+                # abandoned did start, and counts.
+                outcome: Outcome = "abandoned"
+                if found and not found[0]:
+                    outcome = "failed"
+                elif found and before is not None and before[0] == "queued":
+                    outcome = "unstarted"
+                settled += 1 if await self._settle(conn, run_id, outcome) else 0
+        return SweepResult(failed=failed, settled=settled)
+
     # RunRepository
 
     async def create_run(
@@ -244,15 +715,31 @@ class PgStore:
         idempotency_key: str,
         mode: Literal["baseline", "agentic"],
         content: str,
+        *,
+        pool: PoolName = "public",
+        link_id: UUID | None = None,
+        network_hash: str | None = None,
     ) -> Run:
         digest = content_hash(content)
+        run_id = uuid4()
         async with self.pool.connection() as conn, conn.transaction():
-            cur = await conn.execute(
-                f"INSERT INTO app.runs (run_id, session_id, idempotency_key, mode, content_sha256)"
-                f" VALUES (%s, %s, %s, %s, %s)"
-                f" ON CONFLICT (session_id, idempotency_key) DO NOTHING RETURNING {RUN_COLS}",
-                (uuid4(), session_id, idempotency_key, mode, digest),
-            )
+            c = await self._controls(conn, lock=True)
+            try:
+                cur = await conn.execute(
+                    f"INSERT INTO app.runs (run_id, session_id, idempotency_key, mode,"
+                    f" content_sha256, pool, link_id, network_hash, quota_day, reserved_usd)"
+                    f" VALUES (%s, %s, %s, %s, %s, %s, %s, %s, {TODAY}, %s)"
+                    f" ON CONFLICT (session_id, idempotency_key) DO NOTHING"
+                    f" RETURNING {RUN_COLS}",
+                    (
+                        run_id, session_id, idempotency_key, mode, digest,
+                        pool, link_id, network_hash, c.run_reserve_usd,
+                    ),
+                )  # fmt: skip
+            except ForeignKeyViolation as exc:
+                if "link" in (exc.diag.constraint_name or ""):
+                    raise LinkUnavailableError from None  # no such link
+                raise
             row = await cur.fetchone()
             if row is None:
                 cur = await conn.execute(
@@ -265,14 +752,26 @@ class PgStore:
                 if (existing[3], existing[12]) != (mode, digest):
                     raise IdempotencyConflictError
                 return run_from(existing)
-            # A new run: reserve one question from the user's and the overall quota.
-            for sql, params in (
-                (RESERVE_USER_SQL, (user_id, self.user_daily_limit)),
-                (RESERVE_GLOBAL_SQL, (self.global_daily_limit,)),
-            ):
-                cur = await conn.execute(sql, params)  # type: ignore[call-overload]
-                if await cur.fetchone() is None:
-                    raise QuotaExceededError  # rolls back the run and the other reservation
+            # A new run. Any refusal below rolls back the run and every count.
+            if c.kill_switch:
+                raise KillSwitchEngagedError
+            await self._check_busy(conn, c, pool, run_id)
+            if pool == "links":
+                link_limit = await self._check_link(conn, link_id)
+                await self._bump(conn, "link", str(link_id), link_limit, LinkLimitError)
+                await self._bump_pool(conn, "links", c.links_daily_limit)
+                await self._reserve(conn, "links", c.run_reserve_usd, c.links_cap_usd)
+            else:
+                await self._bump(
+                    conn, "visitor", user_id, c.public_visitor_limit, VisitorLimitError
+                )
+                if network_hash:
+                    await self._bump(
+                        conn, "network", network_hash, c.public_network_limit,
+                        NetworkLimitError,
+                    )  # fmt: skip
+                await self._bump_pool(conn, "public", c.public_daily_limit)
+                await self._reserve(conn, "public", c.run_reserve_usd, c.public_cap_usd)
             await conn.execute(
                 "INSERT INTO app.messages (session_id, run_id, role, content)"
                 " VALUES (%s, %s, 'user', %s)",
@@ -281,7 +780,7 @@ class PgStore:
             return run_from(row)
 
     async def record_screen(self, run_id: UUID, passed: bool) -> Run | None:
-        async with self.pool.connection() as conn:
+        async with self.pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 f"UPDATE app.runs SET screened = true,"
                 f" status = CASE WHEN %s THEN status ELSE 'blocked' END,"
@@ -291,6 +790,9 @@ class PgStore:
                 (passed, passed, run_id),
             )
             row = await cur.fetchone()
+            if row is not None and not passed:
+                # No model call was made: release the reserve. The question still counts.
+                await self._settle(conn, run_id, "g5")
         return run_from(row) if row else await self.get(run_id)
 
     async def claim(self, run_id: UUID) -> Claim | None:
@@ -318,6 +820,7 @@ class PgStore:
                         " lease_expires_at = NULL, finished_at = now() WHERE run_id = %s",
                         (run_id,),
                     )
+                    await self._settle(conn, run_id, "failed")  # a system error
                     return None
             elif not (status == "queued" and screened):
                 return None
@@ -391,6 +894,12 @@ class PgStore:
                         Jsonb(result.model_dump(mode="json")),
                     ),
                 )
+            outcome: Outcome = "ok"
+            if result.status is RunStatus.BLOCKED:
+                outcome = "blocked"
+            elif result.status is RunStatus.FAILED:
+                outcome = "failed"
+            await self._settle(conn, run_id, outcome)
             return run_from(row)
 
     async def get(self, run_id: UUID) -> Run | None:
@@ -414,7 +923,10 @@ class PgStore:
                 row = await cur.fetchone()
             if row is not None:
                 return ResearchResult.model_validate(row[0])
-        return ResearchResult(run_id=run_id, status=run.status)
+        refunded = (
+            await self.was_refunded(run_id) if run.status is RunStatus.BLOCKED else None
+        )
+        return ResearchResult(run_id=run_id, status=run.status, refunded=refunded)
 
     # RunEventRepository
 

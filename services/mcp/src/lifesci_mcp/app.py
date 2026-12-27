@@ -3,11 +3,14 @@ shared-token check. The token is for local use; on Cloud Run, IAM replaces it (A
 
 import hmac
 import json
+import logging
+import os
 from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager
 
 import psycopg
 import uvicorn
+from core.logs import RunIdMiddleware, configure_logging
 from mcp.server.transport_security import TransportSecuritySettings
 from retrieval import search
 from starlette.applications import Starlette
@@ -15,6 +18,8 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from lifesci_mcp.settings import TOKEN_HEADER, Settings, load_settings
 from lifesci_mcp.tools import build_server
+
+log = logging.getLogger("lifesci_mcp")
 
 
 def token_matches(supplied: str | None, expected: str) -> bool:
@@ -24,7 +29,10 @@ def token_matches(supplied: str | None, expected: str) -> bool:
     return hmac.compare_digest(supplied.encode("utf-8"), expected.encode("utf-8"))
 
 
-HEALTH_PATH = "/healthz"
+# Cloud Run answers some paths ending in "z" (including /healthz) itself, with a Google 404, and
+# never forwards them to the container. /healthz stays for compose and the startup probe, which
+# reach the container directly; /health is the path to call through a run.app address.
+HEALTH_PATHS = ("/healthz", "/health")
 
 
 async def _send_json(send: Send, status: int, payload: dict[str, str]) -> None:
@@ -53,7 +61,7 @@ class TokenMiddleware:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
-        if scope["method"] == "GET" and scope["path"] == HEALTH_PATH:
+        if scope["method"] == "GET" and scope["path"] in HEALTH_PATHS:
             await _send_json(
                 send, 200, {"status": "ok"}
             )  # liveness only: no data, no database
@@ -65,6 +73,7 @@ class TokenMiddleware:
                 supplied = value.decode("latin-1")
                 break
         if token_matches(supplied, self.token):
+            log.info("mcp request")
             await self.app(scope, receive, send)
             return
         await _send_json(send, 401, {"error": "missing or invalid token"})
@@ -94,6 +103,9 @@ def create_app(
         transport_security=transport_security(allowed_hosts),
     )
     app.add_middleware(TokenMiddleware, token=token)
+    app.add_middleware(
+        RunIdMiddleware
+    )  # outermost: binds the run id for the lines above
     return app
 
 
@@ -106,10 +118,16 @@ def connector(
 
 
 def main() -> None:
+    configure_logging("mcp", cloud=bool(os.environ.get("K_SERVICE")))
     settings = load_settings()
     app = create_app(
         settings.token.get_secret_value(),
         connector(settings),
         allowed_hosts=settings.allowed_hosts,
     )
-    uvicorn.run(app, host=settings.host, port=settings.port)
+    uvicorn.run(
+        app,
+        host=settings.host,
+        port=settings.port,
+        access_log=not os.environ.get("K_SERVICE"),
+    )

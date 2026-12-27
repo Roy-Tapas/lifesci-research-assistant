@@ -140,29 +140,36 @@ async def test_g3_user_quota_429_at_the_eleventh_and_replay_is_not_charged(
             await post_message(client, session_id, key=f"key-{i:05d}")
         ).status_code == 202
     over = await post_message(client, session_id, key="key-99999")
-    assert (over.status_code, over.json()["detail"]["code"]) == (429, "quota_exceeded")
+    assert (over.status_code, over.json()["detail"]["code"]) == (429, "visitor_limit")
     assert len(await env.sql("SELECT 1 FROM app.runs")) == 10
     assert len(await env.sql("SELECT 1 FROM app.messages")) == 10
     replay = await post_message(client, session_id, key="key-00003")
     assert replay.status_code == 202  # succeeds with the quota used up
-    assert (await env.sql("SELECT questions FROM app.usage"))[0] == (10,)
+    assert (await env.sql("SELECT questions FROM app.subject_usage"))[0] == (10,)
     other_user = env.client("bob")
     assert (await ask(other_user))[1]  # another user is unaffected
 
 
 async def test_g3_global_quota(env: Env) -> None:
-    env.store.global_daily_limit = 2
+    env.store.limit_overrides["public_daily_limit"] = 2
     await ask(env.client("a"))
     await ask(env.client("b"))
     session_id = await new_session(env.client("c"))
     response = await post_message(env.client("c"), session_id)
     assert (response.status_code, response.json()["detail"]["code"]) == (
         429,
-        "quota_exceeded",
+        "pool_limit",
     )
-    assert (await env.sql("SELECT questions FROM app.usage_global"))[0] == (2,)
-    # The refused attempt rolled back its per-user reservation too.
-    assert await env.sql("SELECT 1 FROM app.usage WHERE user_id = 'c'") == []
+    assert (
+        await env.sql("SELECT questions FROM app.pool_usage WHERE pool = 'public'")
+    )[0] == (2,)
+    # The refused attempt rolled back its per-visitor count too.
+    assert (
+        await env.sql(
+            "SELECT 1 FROM app.subject_usage WHERE kind = 'visitor' AND subject = 'c'"
+        )
+        == []
+    )
 
 
 async def test_g3_conflict_is_not_charged(env: Env) -> None:
@@ -171,7 +178,7 @@ async def test_g3_conflict_is_not_charged(env: Env) -> None:
     assert (
         await post_message(client, session_id, content="different")
     ).status_code == 409
-    assert (await env.sql("SELECT questions FROM app.usage"))[0] == (1,)
+    assert (await env.sql("SELECT questions FROM app.subject_usage"))[0] == (1,)
 
 
 # G4
@@ -280,8 +287,8 @@ async def test_concurrent_identical_posts_create_one_run_and_one_quota_unit(
     assert len({r.json()["run_id"] for r in responses}) == 1
     assert len(await env.sql("SELECT 1 FROM app.runs")) == 1
     assert len(await env.sql("SELECT 1 FROM app.messages")) == 1
-    assert (await env.sql("SELECT questions FROM app.usage"))[0] == (1,)
-    assert (await env.sql("SELECT questions FROM app.usage_global"))[0] == (1,)
+    assert (await env.sql("SELECT questions FROM app.subject_usage"))[0] == (1,)
+    assert (await env.sql("SELECT questions FROM app.pool_usage"))[0] == (1,)
 
 
 async def test_concurrent_different_payloads_one_wins_the_rest_conflict(
@@ -304,7 +311,7 @@ async def test_concurrent_quota_never_exceeds_the_limit(env: Env) -> None:
     )
     assert sorted(r.status_code for r in responses).count(202) == 10
     assert sorted(r.status_code for r in responses).count(429) == 4
-    assert (await env.sql("SELECT questions FROM app.usage"))[0] == (10,)
+    assert (await env.sql("SELECT questions FROM app.subject_usage"))[0] == (10,)
 
 
 # G5
@@ -323,7 +330,7 @@ async def test_g5_flagged_question_is_202_blocked_and_never_reaches_the_agent(
     events = await stream(client, run_id)
     assert [e["event"] for e in events] == ["final"]
     assert events[0]["data"]["result"] == {
-        "run_id": run_id, "status": "blocked", "answer": None, "citations": [], "limitations": [],
+        "run_id": run_id, "status": "blocked", "answer": None, "citations": [], "limitations": [], "refunded": False,
     }  # fmt: skip
     assert env.agent.calls == []
     # The blocked question stays out of agent context.
@@ -350,7 +357,7 @@ async def test_g5_unavailable_is_503_then_a_retry_screens_again(env: Env) -> Non
     # The retry is screened again (still unavailable), and charged only once.
     again = await post_message(client, session_id, content=content)
     assert again.status_code == 503
-    assert (await env.sql("SELECT questions FROM app.usage"))[0] == (1,)
+    assert (await env.sql("SELECT questions FROM app.subject_usage"))[0] == (1,)
 
 
 async def test_g5_screened_retry_is_not_screened_again(env: Env) -> None:

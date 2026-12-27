@@ -8,31 +8,38 @@ the API's gate G6 validates it exactly as it validates an agentic draft.
 import asyncio
 from collections.abc import AsyncIterator, Callable
 
-import psycopg
+from anthropic import Anthropic
 from core.baseline import BaselineFlag
 from core.contracts import DraftResult
-from retrieval.embed import Embedder
-from retrieval.migrate import database_url
 
-from lifesci_agent.baseline import BaselineDrafted, draft_answer
+from lifesci_agent.agent_settings import load_agent_settings
+from lifesci_agent.baseline import BaselineDrafted, Search, draft_answer
+from lifesci_agent.mcp_search import McpSearch, RetrievalUnavailableError
 from lifesci_agent.runner import ErrorOut, ResultOut, RetrievedOut, RunEvent, RunUsage
 
 DraftFn = Callable[[str], BaselineDrafted]
 
 
-def default_draft_fn(question: str) -> BaselineDrafted:
-    """Open a connection, retrieve and ask Claude (plus one repair call if G6 would block the draft).
+def build_draft_fn(search: Search, client: Anthropic | None = None) -> DraftFn:
+    """A draft function that retrieves through ``search`` and asks Claude (plus one repair call
+    if G6 would block the draft). Blocking: run it in a thread."""
 
-    Blocking: run it in a thread.
-    """
-    embedder = Embedder()
-    with psycopg.connect(database_url()) as conn:
-        return draft_answer(conn, question, embed=embedder.embed_query, repair=True)
+    def draft(question: str) -> BaselineDrafted:
+        return draft_answer(question, search=search, client=client, repair=True)
+
+    return draft
+
+
+def default_draft_fn(question: str) -> BaselineDrafted:
+    """Retrieve through the MCP service (the agent has no database or Google credentials)."""
+    settings = load_agent_settings()
+    search = McpSearch(settings.mcp_url, settings.mcp_token.get_secret_value())
+    return build_draft_fn(search)(question)
 
 
 def events_from(drafted: BaselineDrafted) -> list[RunEvent]:
     """Map a raw baseline draft to runner events. Never forwards a failure as a draft."""
-    cost = float(drafted.usage.est_cost_usd)
+    cost = float(drafted.usage.est_cost_usd + drafted.retrieval_cost_usd)
     if drafted.failure is not None and drafted.failure is not BaselineFlag.NO_PASSAGES:
         return [
             ErrorOut(
@@ -78,6 +85,10 @@ async def run_baseline(
 ) -> AsyncIterator[RunEvent]:
     try:
         drafted = await asyncio.to_thread(draft_fn, question)
+    except RetrievalUnavailableError:
+        # A system error, not a bad question: say so plainly, with no detail that could leak.
+        yield ErrorOut(reason="baseline failed: retrieval_unavailable")
+        return
     except Exception as exc:  # noqa: BLE001  report the type only, never a message that may hold secrets
         yield ErrorOut(reason=f"baseline failed: {type(exc).__name__}")
         return

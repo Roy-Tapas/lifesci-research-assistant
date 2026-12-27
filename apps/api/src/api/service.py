@@ -29,16 +29,18 @@ from core.errors import (
     IdempotencyConflictError,
     KillSwitchEngagedError,
     LeaseLostError,
-    QuotaExceededError,
+    RefusedError,
     ScreeningUnavailableError,
 )
 from core.gates import (
     CitationDecision,
+    abstain_code_of,
     budget_exceeded,
     check_citations,
     g6_diagnosis,
     text_to_screen,
 )
+from core.logs import bind_run_id
 from pydantic import ValidationError
 
 from api import errors
@@ -86,25 +88,44 @@ def parse_message(raw: bytes) -> MessageRequest:
 
 
 async def submit_message(
-    deps: Deps, user_id: str, session_id: UUID, raw_body: bytes
+    deps: Deps,
+    user_id: str,
+    session_id: UUID,
+    raw_body: bytes,
+    *,
+    link_id: UUID | None = None,
+    network_hash: str | None = None,
 ) -> MessageAccepted:
     await require_session(deps, user_id, session_id)  # G2
     await require_kill_switch_off(deps)  # G3, before the body is parsed
     request = parse_message(raw_body)  # G4
+    if request.mode == "baseline" and not deps.settings.allow_baseline:
+        raise errors.mode_not_available()  # before anything is counted
     try:  # G3, quota, with the run and the user message in one transaction
         run = await deps.runs.create_run(
-            session_id, user_id, request.idempotency_key, request.mode, request.content
+            session_id,
+            user_id,
+            request.idempotency_key,
+            request.mode,
+            request.content,
+            pool="links" if link_id else "public",
+            link_id=link_id,
+            network_hash=None if link_id else network_hash,
         )
     except IdempotencyConflictError:
         raise errors.idempotency_conflict() from None
-    except QuotaExceededError:
-        raise errors.quota_exceeded() from None
+    except RefusedError as refusal:  # kill switch, busy, a limit or the spend cap
+        raise errors.refused(refusal.code) from None
     if not run.screened:  # G5, unless this run already has a verdict
         try:
             passed = await deps.screener.screen_prompt(request.content)
         except ScreeningUnavailableError:
             raise errors.screening_unavailable() from None
         run = await deps.runs.record_screen(run.run_id, passed) or run
+    bind_run_id(run.run_id)
+    log.info(
+        "question accepted", extra={"mode": request.mode, "status": run.status.value}
+    )
     return MessageAccepted(run_id=run.run_id, status=run.status)
 
 
@@ -132,6 +153,8 @@ async def release_decision(
     decision = check_citations(draft, sources)  # G6
     if decision.status is RunStatus.BLOCKED:
         log.warning("G6 blocked run %s: %s", run_id, g6_diagnosis(draft, sources))
+    if decision.status is RunStatus.ABSTAINED:
+        log.info("abstained: %s", abstain_code_of(draft.abstain_code).value)
     if decision.status is not RunStatus.SUCCEEDED:
         # blocked: no content. abstained: the fixed message, no model text, nothing for G7.
         return result_of(run_id, decision)
@@ -216,6 +239,13 @@ async def execute_run(
     except LeaseLostError:
         yield error_event(run_id, next_seq)
         return
+    if (
+        result.status is RunStatus.BLOCKED
+    ):  # tell the visitor whether the question was given back
+        result = result.model_copy(
+            update={"refunded": bool(await deps.runs.was_refunded(run_id))}
+        )
+    log.info("run finished", extra={"status": result.status.value})
     yield RunEvent(run_id=run_id, seq=next_seq, type="final", result=result)
 
 

@@ -6,7 +6,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 DOCKER = ROOT / "deploy" / "docker"
 SERVICES = ("api", "ui", "agent", "mcp", "ingestion")
-ADC_SERVICES = {"api", "agent", "mcp", "ingestion"}
+ADC_SERVICES = {
+    "api",
+    "mcp",
+    "ingestion",
+}  # not the agent: baseline searches through MCP
 
 
 def dockerfile(name: str) -> str:
@@ -77,7 +81,7 @@ def test_dockerignore_keeps_secrets_and_bulk_out_of_the_context() -> None:
 def test_compose_mounts_adc_read_only_only_where_allowed() -> None:
     services = compose_services()
     for name, text in services.items():
-        # agent and api reuse the mount and environment that mcp defines (YAML anchors from the x-adc-* blocks)
+        # api reuses the mount and environment that mcp defines (YAML anchors from the x-adc-* blocks)
         has_adc = "/gcloud/adc.json" in text or "*adc_volume" in text
         assert has_adc == (name in ADC_SERVICES), name
         if has_adc:
@@ -150,19 +154,7 @@ ALLOWED_ENV: dict[str, set[str]] = {
         "EMBED_MODEL",
         "EMBED_DIM",
     },
-    "agent": {
-        "DB_HOST",
-        "GOOGLE_APPLICATION_CREDENTIALS",
-        "PORT",
-        "MCP_URL",
-        "ANTHROPIC_API_KEY",
-        "MCP_TOKEN",
-        "DATABASE_URL",  # the read-only lifesci_mcp role, for baseline mode
-        "CLAUDE_MODEL",
-        "GCP_PROJECT_ID",
-        "EMBED_MODEL",
-        "EMBED_DIM",
-    },
+    "agent": {"PORT", "MCP_URL", "ANTHROPIC_API_KEY", "MCP_TOKEN", "CLAUDE_MODEL"},
     "api": {
         "DB_HOST",
         "GOOGLE_APPLICATION_CREDENTIALS",
@@ -172,12 +164,23 @@ ALLOWED_ENV: dict[str, set[str]] = {
         "API_LOCAL_IDENTITY",
         "API_USER_DAILY_LIMIT",
         "API_GLOBAL_DAILY_LIMIT",
+        "API_DAILY_CAP_USD",
+        "VISITOR_ASSERTION_KEY",
     },
-    "ui": {"PORT", "API_URL", "UI_LOCAL_USER"},
+    "ui": {"PORT", "API_URL", "UI_LOCAL_MODE", "VISITOR_ASSERTION_KEY"},
 }
 FORBIDDEN_ENV: dict[str, set[str]] = {
     "mcp": {"DATABASE_URL", "POSTGRES_PASSWORD", "ANTHROPIC_API_KEY", "CLAUDE_MODEL"},
-    "agent": {"POSTGRES_PASSWORD", "MCP_DATABASE_URL"},
+    "agent": {
+        "POSTGRES_PASSWORD",
+        "MCP_DATABASE_URL",
+        "DATABASE_URL",
+        "DB_HOST",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "GCP_PROJECT_ID",
+        "EMBED_MODEL",
+        "EMBED_DIM",
+    },
     "api": {
         "MCP_DATABASE_URL",
         "MCP_TOKEN",
@@ -223,24 +226,37 @@ def test_services_get_only_their_allowed_variables_and_no_env_file() -> None:
         assert not names & FORBIDDEN_ENV[name], name
 
 
-def test_agent_database_url_is_the_read_only_mcp_url() -> None:
-    text = compose_services()["agent"]
-    match = re.search(r"^      DATABASE_URL: \"([^\"]*)\"", text, flags=re.MULTILINE)
-    assert match is not None
-    assert match.group(1).startswith("${MCP_DATABASE_URL:?")
-    assert "POSTGRES_PASSWORD" not in re.sub(r"#.*", "", text)  # comments may name it
+def test_agent_container_gets_no_database_or_google_credentials() -> None:
+    """Backlog 28: baseline mode searches through MCP, so the agent holds neither."""
+    text = re.sub(r"(?m)^\s*#.*$", "", compose_services()["agent"])
+    for forbidden in (
+        "DATABASE_URL",
+        "POSTGRES_PASSWORD",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "/gcloud",
+        "adc",
+        "GCP_PROJECT_ID",
+        "EMBED_",
+        "DB_HOST",
+    ):
+        assert forbidden not in text, forbidden
+    assert not service_env_names("agent") & FORBIDDEN_ENV["agent"]
+
+
+def test_agent_package_has_no_database_code_or_dependencies() -> None:
+    pyproject = (ROOT / "services/agent/pyproject.toml").read_text(encoding="utf-8")
+    assert "psycopg" not in pyproject and '"retrieval"' not in pyproject
+    for path in (ROOT / "services/agent/src").rglob("*.py"):
+        text = path.read_text(encoding="utf-8")
+        for needle in ("import psycopg", "from psycopg", "retrieval.", "database_url"):
+            assert needle not in text, (path.name, needle)
 
 
 def test_required_secrets_fail_clearly_when_missing() -> None:
     services = compose_services()
     required = {
         "mcp": ("MCP_DATABASE_URL", "MCP_TOKEN", "GCP_PROJECT_ID"),
-        "agent": (
-            "ANTHROPIC_API_KEY",
-            "MCP_TOKEN",
-            "MCP_DATABASE_URL",
-            "GCP_PROJECT_ID",
-        ),
+        "agent": ("ANTHROPIC_API_KEY", "MCP_TOKEN"),
         "api": ("POSTGRES_PASSWORD",),
     }
     for name, keys in required.items():
@@ -261,3 +277,9 @@ def test_agent_model_setting_never_passes_an_empty_value() -> None:
     default = re.search(r'^DEFAULT_MODEL = "([^"]+)"', source, re.MULTILINE)
     assert default is not None
     assert match.group(1) == default.group(1)
+
+
+def test_ui_health_check_uses_the_cookie_free_healthz_route() -> None:
+    """The page itself issues a visitor cookie, and cookie issuing is rate limited in production."""
+    text = compose_services()["ui"]
+    assert "/healthz" in text and "7860/'" not in text

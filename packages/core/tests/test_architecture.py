@@ -16,6 +16,15 @@ ALLOWED = {
     "re",  # pure text matching for the answer tags
     "unicodedata",  # pure text normalisation for the G6 quote check
     "uuid",
+    # Pure computation for the signed visitor tokens of core.visitor (no input or output).
+    "base64",
+    "contextvars",  # the run id of core.logs
+    "logging",  # core.logs: structured log lines, no input or output of its own beyond stdout
+    "sys",
+    "time",
+    "hashlib",
+    "hmac",
+    "json",
     # Third party and self.
     "pydantic",
     "core",

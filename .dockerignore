@@ -6,6 +6,14 @@
 *.key
 *credentials*.json
 application_default_credentials.json
+# A pattern without a folder only matches at the top of the context, so repeat the secret
+# patterns for every folder (infra/terraform/terraform.tfstate was being copied into images).
+**/.env
+**/.env.*
+!.env.example
+**/*.key
+**/*credentials*.json
+**/application_default_credentials.json
 
 # Local environments, data and caches
 .venv
@@ -23,3 +31,25 @@ evals/reports
 docs/**/*.pdf
 terraform.tfstate*
 .terraform
+
+# Never into an image: backups, Terraform state and variables, local plans
+backups
+**/backups
+*.dump
+*.pgdump
+*.sql.gz
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfvars.json
+**/*.tfstate
+**/*.tfstate.*
+**/terraform.tfstate*
+**/*.tfvars
+**/*.tfvars.json
+**/*.dump
+**/*.pgdump
+**/*.sql.gz
+**/.terraform
+infra/terraform/.terraform
+infra/terraform/releases

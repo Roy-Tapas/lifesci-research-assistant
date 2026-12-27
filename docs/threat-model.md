@@ -40,9 +40,34 @@ Specified in the docs and contracts. The handler, endpoints, Postgres repository
 - **A draft cannot be released by relaying it.** The agent runtime returns `AgentEvent`s, which have no status and no `final` type. Only the API builds a `ResearchResult`, after G6 and G7.
 - **Mismatched idempotency-key reuse is a conflict.** `RunRepository.create_run` raises `IdempotencyConflictError` when the mode or content differs, which the API returns as 409 ([API](api.md#implementation-notes)). Only the in-memory fake is tested so far; atomicity still needs the concurrency test.
 
-- **G3 quotas are reserved atomically.** `RunRepository.create_run` reserves the per-user and overall quota in the transaction that inserts the run, and never for a retry ([sequence diagrams](architecture/sequences.md#mandatory-gates)). The concurrency test against Postgres is still to be written.
+- **G3 quotas are reserved atomically.** `RunRepository.create_run` reserves the per-user and overall quota in the transaction that inserts the run, and never for a retry ([sequence diagrams](architecture/sequences.md#mandatory-gates)). The concurrency tests against a throwaway Postgres (`apps/api/tests/test_budgets.py`) check that 20 simultaneous questions never pass a count, a slot or a cap, and that settling, refunding and the sweep each act once.
 - **A run executes under a lease.** Only the holder of the current lease token can save an answer or change the status, and an interrupted run can be resumed a bounded number of times ([run lifecycle](architecture/sequences.md#run-lifecycle)).
 - **Blocked questions stay out of agent context.** History given to the agent comes from `succeeded` and `abstained` runs only, so a question stopped by G5 cannot reach the model in a later run.
+
+## Agent container holds no database or Google credentials (backlog 28)
+
+Baseline mode now searches through the MCP service, so the agent container has no database URL, no database code and no Google credentials; the compose file, the package and the source are checked by tests. A compromised agent process can still call the five MCP tools (read-only) and spend the Anthropic key, but cannot read the knowledge schema directly or use a Google identity. Tested locally only; the deployed service accounts are still to be built.
+
+## Added for the public deployment (design, 25 December 2026)
+
+Proposed in [ADR 0019](adr/0019-public-access-without-login.md) and the [gap review](phase-6-gap-review.md). None is implemented or tested.
+
+| Threat | Entry point | Impact | Control | Test |
+|---|---|---|---|---|
+| **Cookie clearing** | Visitor discards the cookie | A fresh per-visitor allowance | Per-network cap (IP-hash), public pool limit of 25 and the $5 cap bound it | Clear-cookie test (6) |
+| **Bot drain of the public pool** | Scripts calling the UI | Real visitors locked out for the day | Turnstile, network cap, pool limit and cap; recruiter pool is separate | Scripted burst (6) |
+| **Leaked recruiter link** | Link shared or posted | Use of that link's allowance and cost | 14-day expiry, 10 a day, separate $5 cap, revoke at once; key in the URL fragment and never logged | Expired, revoked and log tests (6) |
+| **Spend overshoot** | Many runs in flight | Cost above the daily cap | Reserve the per-run maximum before the run, settle to the real cost; at most 3 runs in flight (2 public) and agent max 3 instances; Anthropic $50 cap | Concurrency and settle tests (6) |
+| **Refund abuse** | Provoking G6 or G7 blocks | Free questions | At most 2 refunds a day per visitor or link; system-error refunds bounded by the cap | Refund tests (6) |
+| **Abandoned runs** | Visitor closes the page | A held reservation, wasted spend | Lease expiry, sweep, settle at recorded cost | Abandon test (6) |
+| **Raw IP exposure** | Application and platform logs | Privacy | IP stored only as a daily-keyed hash of a truncated address; platform logs on short retention [Confirm] | Log review (8) |
+| **Forged visitor assertion or compromised UI** | UI to API | Another visitor's sessions, free allowance | Cloud Run IAM, signed 60-second assertion, limits and caps in the API | Assertion tests (6) |
+
+Residual risks added: a determined person on several networks can use the public day's allowance; Turnstile sends visitor signals to Cloudflare; the $10 a day of caps exceeds the $50 monthly Anthropic cap, so busy periods pause the demo.
+
+## Attack test round (26 December 2026)
+
+Every threat above that can be tried without cloud resources was attacked on local containers and in tests; the plan is [attack-test-plan.md](attack-test-plan.md) and the results, fixes and remaining risks are [attack-test-results.md](attack-test-results.md). It found and fixed an unbounded request body, a 500 on a NUL character, open upload routes in the UI, and links and images in model text being rendered. The rule above that "the UI must not render links or images from answer text" is now enforced and tested.
 
 ## Open design work
 

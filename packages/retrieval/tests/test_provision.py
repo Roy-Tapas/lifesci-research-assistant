@@ -91,100 +91,171 @@ def test_set_role_password_allows_login() -> None:
         admin.close()
 
 
-class _FakeConn:
+# Secret Manager variant (runs inside the migration Cloud Run Job)
+
+
+class _Tokens:
+    def token(self) -> str:
+        return "fake-token"
+
+
+def _cloud_client(versions: list[dict[str, str]], calls: list[tuple[str, str, bytes]]):  # type: ignore[no-untyped-def]
+    import httpx
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append((request.method, request.url.path, request.content))
+        if request.method == "GET":
+            return httpx.Response(200, json={"versions": versions})
+        return httpx.Response(200, json={"name": "v1"})
+
+    return httpx.Client(transport=httpx.MockTransport(handler))
+
+
+class _Conn:
     def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, *exc: object) -> None:
+    def __exit__(self, *args: object) -> None:
         return None
 
 
-def _patch_db(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
-    calls: list[tuple[str, str]] = []
-    monkeypatch.setattr(p.psycopg, "connect", lambda url: _FakeConn())
+def test_provision_cloud_stores_the_url_and_sets_the_role(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    import base64
+    import json
+
+    set_to: list[str] = []
+    monkeypatch.setattr(p.psycopg, "connect", lambda url: _Conn())
     monkeypatch.setattr(
-        p,
-        "set_role_password",
-        lambda conn, password, role=p.ROLE: calls.append((role, password)),
+        p, "set_role_password", lambda conn, pw, role="lifesci_mcp": set_to.append(pw)
     )
-    return calls
+    calls: list[tuple[str, str, bytes]] = []
+    done = p.provision_cloud(
+        "postgresql://lifesci:ownerpw@10.1.2.3:5432/lifesci",
+        "your-gcp-project-id",
+        "mcp-database-url",
+        tokens=_Tokens(),  # type: ignore[arg-type]
+        http=_cloud_client([], calls),
+    )
+    assert done == ["mcp-database-url"]
+    assert [c[0] for c in calls] == ["GET", "POST"]
+    assert calls[1][1].endswith("/secrets/mcp-database-url:addVersion")
+    stored = base64.b64decode(json.loads(calls[1][2])["payload"]["data"]).decode()
+    parts = urlsplit(stored)
+    assert (parts.username, parts.hostname, parts.password) == (
+        "lifesci_mcp",
+        "10.1.2.3",
+        set_to[0],
+    )
+    assert "ownerpw" not in stored
+    assert set_to[0] not in capsys.readouterr().out
 
 
-def test_apply_environment_sets_the_password_from_the_url(
+def test_provision_cloud_leaves_an_existing_version_alone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls = _patch_db(monkeypatch)
-    monkeypatch.setenv(
-        "MCP_DATABASE_URL", "postgresql://lifesci_mcp:a%2Fb%40c@localhost:5432/x"
+    monkeypatch.setattr(
+        p.psycopg, "connect", lambda url: pytest.fail("must not connect")
     )
-    monkeypatch.setenv("MCP_TOKEN", "tok")
-    p.apply_environment("postgresql://unused")
-    assert calls == [("lifesci_mcp", "a/b@c")]
+    calls: list[tuple[str, str, bytes]] = []
+    done = p.provision_cloud(
+        "postgresql://u:p@h/d", "your-gcp-project-id", "mcp-database-url",
+        tokens=_Tokens(), http=_cloud_client([{"name": "v1"}], calls),  # type: ignore[arg-type]
+    )  # fmt: skip
+    assert done == [] and [c[0] for c in calls] == ["GET"]
+
+
+def test_provision_cloud_rotate_replaces(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(p.psycopg, "connect", lambda url: _Conn())
+    monkeypatch.setattr(
+        p, "set_role_password", lambda conn, pw, role="lifesci_mcp": None
+    )
+    calls: list[tuple[str, str, bytes]] = []
+    done = p.provision_cloud(
+        "postgresql://u:p@h/d", "your-gcp-project-id", "mcp-database-url", rotate=True,
+        tokens=_Tokens(), http=_cloud_client([{"name": "v1"}], calls),  # type: ignore[arg-type]
+    )  # fmt: skip
+    assert done == ["mcp-database-url"] and [c[0] for c in calls] == ["POST"]
 
 
 @pytest.mark.parametrize(
-    ("url", "token", "named"),
-    [
-        (
-            "postgresql://lifesci_mcp:CHANGE_ME@h/x",
-            "tok",
-            "MCP_DATABASE_URL needs a real password",
-        ),
-        (
-            "postgresql://lifesci_mcp@h/x",
-            "tok",
-            "MCP_DATABASE_URL needs a real password",
-        ),
-        ("postgresql://other:pw@h/x", "tok", "must connect as lifesci_mcp"),
-        (
-            "postgresql://lifesci_mcp:pw@h/x",
-            "CHANGE_ME",
-            "MCP_TOKEN needs a real value",
-        ),
-        ("postgresql://lifesci_mcp:pw@h/x", "", "MCP_TOKEN needs a real value"),
-    ],
+    ("project", "secret"), [("X", "s"), ("your-gcp-project-id", "a/b"), ("your-gcp-project-id", "")]
 )
-def test_apply_environment_rejects_placeholders_and_wrong_role(
-    monkeypatch: pytest.MonkeyPatch, url: str, token: str, named: str
-) -> None:
-    calls = _patch_db(monkeypatch)
-    monkeypatch.setenv("MCP_DATABASE_URL", url)
-    monkeypatch.setenv("MCP_TOKEN", token)
-    with pytest.raises(p.ProvisionError, match=named):
-        p.apply_environment("postgresql://unused")
-    assert calls == []
+def test_provision_cloud_rejects_odd_names(project: str, secret: str) -> None:
+    with pytest.raises(ValueError):
+        p.provision_cloud("postgresql://u:p@h/d", project, secret)
 
 
-def test_apply_environment_rejects_a_missing_token(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _patch_db(monkeypatch)
-    monkeypatch.setenv("MCP_DATABASE_URL", "postgresql://lifesci_mcp:pw@h/x")
-    monkeypatch.delenv("MCP_TOKEN", raising=False)
-    with pytest.raises(p.ProvisionError, match="MCP_TOKEN"):
-        p.apply_environment("postgresql://unused")
+def test_main_usage_error(capsys: pytest.CaptureFixture[str]) -> None:
+    assert p.main(["--secret-manager", "only-one"]) == 2
 
 
-def test_main_apply_reports_without_printing_secrets(
+def test_provision_cloud_sets_the_named_role(monkeypatch: pytest.MonkeyPatch) -> None:
+    import base64
+    import json
+
+    roles: list[str] = []
+    monkeypatch.setattr(p.psycopg, "connect", lambda url: _Conn())
+    monkeypatch.setattr(
+        p, "set_role_password", lambda conn, pw, role="x": roles.append(role)
+    )
+    calls: list[tuple[str, str, bytes]] = []
+    p.provision_cloud(
+        "postgresql://lifesci:ownerpw@10.1.2.3:5432/lifesci", "your-gcp-project-id", "api-database-url",
+        role="lifesci_api", tokens=_Tokens(), http=_cloud_client([], calls),  # type: ignore[arg-type]
+    )  # fmt: skip
+    stored = base64.b64decode(json.loads(calls[1][2])["payload"]["data"]).decode()
+    assert roles == ["lifesci_api"] and urlsplit(stored).username == "lifesci_api"
+
+
+@pytest.mark.parametrize(
+    "role", ["postgres", "lifesci", "lifesci_x; drop", "lifesci_API"]
+)
+def test_provision_cloud_refuses_roles_that_are_not_ours(role: str) -> None:
+    with pytest.raises(ValueError):
+        p.provision_cloud("postgresql://u:p@h/d", "your-gcp-project-id", "s", role=role)
+
+
+def test_parse_pairs() -> None:
+    assert p.parse_pairs(["mcp-database-url"]) == [("lifesci_mcp", "mcp-database-url")]
+    assert p.parse_pairs(["lifesci_api:api-database-url", "lifesci_ingest:i"]) == [
+        ("lifesci_api", "api-database-url"),
+        ("lifesci_ingest", "i"),
+    ]
+    with pytest.raises(ValueError):
+        p.parse_pairs([])
+    with pytest.raises(ValueError):
+        p.parse_pairs(["a:same", "b:same"])
+
+
+def test_main_provisions_every_pair(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    calls = _patch_db(monkeypatch)
-    monkeypatch.setattr(p, "database_url", lambda: "postgresql://owner")
-    monkeypatch.setattr(p, "load_dotenv", lambda: True)
-    monkeypatch.setenv("MCP_DATABASE_URL", "postgresql://lifesci_mcp:s3cret-pw@h/x")
-    monkeypatch.setenv("MCP_TOKEN", "s3cret-token")
-    assert p.main(["--apply"]) == 0
-    out = capsys.readouterr()
-    assert "s3cret" not in out.out + out.err
-    assert calls == [("lifesci_mcp", "s3cret-pw")]
+    seen: list[tuple[str, str, bool]] = []
+    monkeypatch.setattr(p, "database_url", lambda: "postgresql://u:p@h/d")
 
+    def fake(
+        url: str, project: str, secret: str, *, role: str, rotate: bool
+    ) -> list[str]:
+        seen.append((role, secret, rotate))
+        return [secret]
 
-def test_main_apply_returns_2_on_bad_environment(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(p, "database_url", lambda: "postgresql://owner")
-    monkeypatch.setattr(p, "load_dotenv", lambda: True)
-    monkeypatch.setenv("MCP_DATABASE_URL", "postgresql://lifesci_mcp:CHANGE_ME@h/x")
-    monkeypatch.setenv("MCP_TOKEN", "tok")
-    assert p.main(["--apply"]) == 2
-    assert "CHANGE_ME" in capsys.readouterr().err
+    monkeypatch.setattr(p, "provision_cloud", fake)
+    code = p.main(
+        [
+            "--secret-manager",
+            "your-gcp-project-id",
+            "--rotate",
+            "lifesci_api:a",
+            "lifesci_ingest:i",
+            "m",
+        ]
+    )
+    assert code == 0
+    assert seen == [
+        ("lifesci_api", "a", True),
+        ("lifesci_ingest", "i", True),
+        ("lifesci_mcp", "m", True),
+    ]
+    assert "postgresql" not in capsys.readouterr().out

@@ -11,12 +11,14 @@ from core.contracts import (
     AgentContext,
     AgentEvent,
     AgentMessage,
+    Allowance,
     CitablePassage,
     Citation,
     Claim,
     CreateSessionResponse,
     DraftResult,
     LoadedSession,
+    PoolName,
     ResearchResult,
     RetrievedEvent,
     Run,
@@ -54,10 +56,14 @@ from pydantic import HttpUrl, ValidationError
 
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 LEASE = timedelta(seconds=60)
-LIMITS = RunLimits(max_cost_usd=Decimal(1), max_tokens=1000, max_turns=5, timeout_seconds=60)
+LIMITS = RunLimits(
+    max_cost_usd=Decimal(1), max_tokens=1000, max_turns=5, timeout_seconds=60
+)
 
 
-def result_for(run_id: UUID, status: RunStatus, answer: str = "answer") -> ResearchResult:
+def result_for(
+    run_id: UUID, status: RunStatus, answer: str = "answer"
+) -> ResearchResult:
     if status is RunStatus.SUCCEEDED:
         citation = Citation(
             document_id="PMC123456",
@@ -66,7 +72,9 @@ def result_for(run_id: UUID, status: RunStatus, answer: str = "answer") -> Resea
             section="results",
             quote="text",
         )
-        return ResearchResult(run_id=run_id, status=status, answer=answer, citations=[citation])
+        return ResearchResult(
+            run_id=run_id, status=status, answer=answer, citations=[citation]
+        )
     if status is RunStatus.ABSTAINED:
         return ResearchResult(run_id=run_id, status=status, answer=answer)
     return ResearchResult(run_id=run_id, status=status)
@@ -74,7 +82,9 @@ def result_for(run_id: UUID, status: RunStatus, answer: str = "answer") -> Resea
 
 class FakeRetriever:
     async def search(self, req: SearchLiteratureInput) -> SearchLiteratureOutput:
-        return SearchLiteratureOutput(passages=[], usage=RetrievalUsage(est_cost_usd=Decimal(0)))
+        return SearchLiteratureOutput(
+            passages=[], usage=RetrievalUsage(est_cost_usd=Decimal(0))
+        )
 
 
 class FakeScreener:
@@ -99,7 +109,9 @@ class FakeAuditLog:
 
     async def record(
         self,
-        event_type: Literal["authentication_failed", "ownership_denied"],
+        event_type: Literal[
+            "authentication_failed", "ownership_denied", "link_redeem_failed"
+        ],
         user_id: str | None = None,
         session_id: UUID | None = None,
         run_id: UUID | None = None,
@@ -111,9 +123,9 @@ class FakeUsers:
     def __init__(self) -> None:
         self.users: dict[str, tuple[str, str]] = {}
 
-    async def upsert(self, user_id: str, email: str) -> None:
+    async def upsert(self, user_id: str, email: str | None) -> None:
         _, role = self.users.get(user_id, ("", "reader"))
-        self.users[user_id] = (email, role)
+        self.users[user_id] = (email or "", role)
 
 
 @dataclass
@@ -150,7 +162,9 @@ class FakeStore:
         return CreateSessionResponse(session_id=session_id, created_at=self.now)
 
     def add_session(self, user_id: str = "alice") -> UUID:
-        session = LoadedSession(session_id=uuid4(), user_id=user_id, created_at=self.now)
+        session = LoadedSession(
+            session_id=uuid4(), user_id=user_id, created_at=self.now
+        )
         self._sessions[session.session_id] = session
         return session.session_id
 
@@ -158,7 +172,9 @@ class FakeStore:
         stored.run = Run.model_validate(stored.run.model_dump() | changes)
         return stored.run.model_copy()
 
-    def _messages(self, session_id: UUID, statuses: set[RunStatus]) -> list[SessionMessage]:
+    def _messages(
+        self, session_id: UUID, statuses: set[RunStatus]
+    ) -> list[SessionMessage]:
         messages: list[SessionMessage] = []
         for stored in self._runs.values():
             if stored.run.session_id == session_id and stored.run.status in statuses:
@@ -171,9 +187,22 @@ class FakeStore:
         session = self._sessions.get(session_id)
         if session is None or session.user_id != user_id:
             return None
-        return session.model_copy(update={"messages": self._messages(session_id, set(RunStatus))})
+        return session.model_copy(
+            update={"messages": self._messages(session_id, set(RunStatus))}
+        )
 
-    async def load_agent_context(self, session_id: UUID, user_id: str) -> AgentContext | None:
+    async def latest(self, user_id: str, within_seconds: int) -> LoadedSession | None:
+        """The owner's newest session that has a message (the fake keeps no clock per message)."""
+        mine = [s for s in self._sessions.values() if s.user_id == user_id]
+        for session in sorted(mine, key=lambda s: s.created_at, reverse=True):
+            loaded = await self.load(session.session_id, user_id)
+            if loaded is not None and loaded.messages:
+                return loaded
+        return None
+
+    async def load_agent_context(
+        self, session_id: UUID, user_id: str
+    ) -> AgentContext | None:
         session = self._sessions.get(session_id)
         if session is None or session.user_id != user_id:
             return None
@@ -187,6 +216,18 @@ class FakeStore:
     async def kill_switch_engaged(self) -> bool:
         return self.kill_switch
 
+    async def allowance(
+        self,
+        user_id: str,
+        *,
+        link_id: UUID | None = None,
+        network_hash: str | None = None,
+    ) -> Allowance:
+        raise NotImplementedError
+
+    async def was_refunded(self, run_id: UUID) -> bool | None:
+        return None
+
     async def create_run(
         self,
         session_id: UUID,
@@ -194,6 +235,10 @@ class FakeStore:
         idempotency_key: str,
         mode: Literal["baseline", "agentic"],
         content: str,
+        *,
+        pool: PoolName = "public",
+        link_id: UUID | None = None,
+        network_hash: str | None = None,
     ) -> Run:
         content_hash = sha256(content.encode()).hexdigest()
         for stored in self._runs.values():
@@ -249,9 +294,16 @@ class FakeStore:
         stored.lease_expires_at = self.now + LEASE
         stored.evidence = set()
         claimed = self._update(
-            stored, status=RunStatus.RUNNING, attempts=run.attempts + 1, started_at=self.now
+            stored,
+            status=RunStatus.RUNNING,
+            attempts=run.attempts + 1,
+            started_at=self.now,
         )
-        return Claim(run=claimed, lease_token=stored.lease_token, question=stored.user_message.content)
+        return Claim(
+            run=claimed,
+            lease_token=stored.lease_token,
+            question=stored.user_message.content,
+        )
 
     def _held(self, run_id: UUID, lease_token: UUID) -> StoredRun:
         stored = self._runs.get(run_id)
@@ -275,7 +327,11 @@ class FakeStore:
     ) -> dict[int, CitablePassage]:
         stored = self._runs.get(run_id)
         recorded = (stored.evidence or set()) if stored else set()
-        return {i: self.indexed[i] for i in passage_ids if i in recorded and i in self.indexed}
+        return {
+            i: self.indexed[i]
+            for i in passage_ids
+            if i in recorded and i in self.indexed
+        }
 
     async def renew(self, run_id: UUID, lease_token: UUID) -> None:
         self._held(run_id, lease_token).lease_expires_at = self.now + LEASE
@@ -300,7 +356,11 @@ class FakeStore:
             public = RunEvent(run_id=run_id, seq=seq, type="stage", stage=event.stage)
         else:
             public = RunEvent(
-                run_id=run_id, seq=seq, type="tool", tool=event.tool, latency_ms=event.latency_ms
+                run_id=run_id,
+                seq=seq,
+                type="tool",
+                tool=event.tool,
+                latency_ms=event.latency_ms,
             )
         stored.events.append(public)
         return public
@@ -317,20 +377,30 @@ class FakeStore:
             return stored.assistant_message.result
         return ResearchResult(run_id=run_id, status=stored.run.status)
 
-    async def get_cited_passage(self, run_id: UUID, passage_id: int) -> CitablePassage | None:
+    async def get_cited_passage(
+        self, run_id: UUID, passage_id: int
+    ) -> CitablePassage | None:
         result = await self.get_result(run_id)
         if result is None or passage_id not in {c.passage_id for c in result.citations}:
             return None
         return self.indexed.get(passage_id)
 
-    async def update_status(self, run_id: UUID, lease_token: UUID, result: ResearchResult) -> Run:
-        if result.run_id != run_id or result.status in (RunStatus.QUEUED, RunStatus.RUNNING):
+    async def update_status(
+        self, run_id: UUID, lease_token: UUID, result: ResearchResult
+    ) -> Run:
+        if result.run_id != run_id or result.status in (
+            RunStatus.QUEUED,
+            RunStatus.RUNNING,
+        ):
             raise ValueError("result must have a terminal status and this run_id")
         stored = self._held(run_id, lease_token)
         finished = self._update(stored, status=result.status, finished_at=self.now)
         if result.answer:
             stored.assistant_message = SessionMessage(
-                role="assistant", content=result.answer, created_at=self.now, result=result
+                role="assistant",
+                content=result.answer,
+                created_at=self.now,
+                result=result,
             )
         stored.lease_token = stored.lease_expires_at = None
         return finished
@@ -376,7 +446,9 @@ async def submit(
     return await store.create_run(session_id, user_id, key, "agentic", content)
 
 
-async def claimed_run(store: FakeStore, session_id: UUID, key: str = "key-0001") -> Claim:
+async def claimed_run(
+    store: FakeStore, session_id: UUID, key: str = "key-0001"
+) -> Claim:
     run = await submit(store, session_id, key)
     await store.record_screen(run.run_id, passed=True)
     claim = await store.claim(run.run_id)
@@ -392,7 +464,9 @@ def test_fakes_type_check_against_ports() -> None:
 def test_session_models() -> None:
     assert AgentContext().messages == []
     with pytest.raises(ValidationError):
-        SessionMessage.model_validate({"role": "system", "content": "x", "created_at": NOW})
+        SessionMessage.model_validate(
+            {"role": "system", "content": "x", "created_at": NOW}
+        )
     with pytest.raises(ValidationError):
         LoadedSession(session_id=uuid4(), user_id="", created_at=NOW)
 
@@ -419,7 +493,11 @@ def test_run_model() -> None:
 
 def test_claim_model_requires_a_question() -> None:
     run = Run(
-        run_id=uuid4(), session_id=uuid4(), idempotency_key="key-0001", mode="agentic", created_at=NOW
+        run_id=uuid4(),
+        session_id=uuid4(),
+        idempotency_key="key-0001",
+        mode="agentic",
+        created_at=NOW,
     )
     with pytest.raises(ValidationError):
         Claim(run=run, lease_token=uuid4(), question="")
@@ -442,6 +520,20 @@ async def test_load_enforces_ownership() -> None:
     assert await store.load_agent_context(uuid4(), "alice") is None
 
 
+@pytest.mark.asyncio
+async def test_latest_is_the_owners_newest_session_with_messages() -> None:
+    store = FakeStore()
+    assert await store.latest("alice", 3600) is None
+    empty = store.add_session()
+    assert await store.latest("alice", 3600) is None  # nothing was asked yet
+    run = await submit(store, empty, key="k-latest", content="a question")
+    loaded = await store.latest("alice", 3600)
+    assert loaded is not None and loaded.session_id == empty
+    assert [m.content for m in loaded.messages] == ["a question"]
+    assert await store.latest("bob", 3600) is None
+    assert run.run_id
+
+
 # Submission
 
 
@@ -452,7 +544,9 @@ async def test_create_run_stores_the_question_with_the_run() -> None:
     await submit(store, session_id, content="what is tirzepatide?")
     loaded = await store.load(session_id, "alice")
     assert loaded is not None
-    assert [(m.role, m.content) for m in loaded.messages] == [("user", "what is tirzepatide?")]
+    assert [(m.role, m.content) for m in loaded.messages] == [
+        ("user", "what is tirzepatide?")
+    ]
 
 
 @pytest.mark.asyncio
@@ -648,7 +742,9 @@ async def test_stale_worker_cannot_finish_a_reclaimed_run() -> None:
     assert second is not None
     with pytest.raises(LeaseLostError):
         await store.update_status(
-            first.run.run_id, first.lease_token, result_for(first.run.run_id, RunStatus.SUCCEEDED)
+            first.run.run_id,
+            first.lease_token,
+            result_for(first.run.run_id, RunStatus.SUCCEEDED),
         )
     assert await store.get(first.run.run_id) == second.run
 
@@ -701,7 +797,9 @@ async def test_terminal_runs_cannot_change(
     )
     with pytest.raises(LeaseLostError):
         await store.update_status(
-            claim.run.run_id, claim.lease_token, result_for(claim.run.run_id, RunStatus.FAILED)
+            claim.run.run_id,
+            claim.lease_token,
+            result_for(claim.run.run_id, RunStatus.FAILED),
         )
     assert await store.claim(claim.run.run_id) is None
     assert await store.get(claim.run.run_id) == finished
@@ -713,11 +811,15 @@ async def test_update_status_rejects_an_unfinished_or_foreign_result() -> None:
     claim = await claimed_run(store, store.add_session())
     with pytest.raises(ValueError):
         await store.update_status(
-            claim.run.run_id, claim.lease_token, result_for(claim.run.run_id, RunStatus.RUNNING)
+            claim.run.run_id,
+            claim.lease_token,
+            result_for(claim.run.run_id, RunStatus.RUNNING),
         )
     with pytest.raises(ValueError):
         await store.update_status(
-            claim.run.run_id, claim.lease_token, result_for(uuid4(), RunStatus.SUCCEEDED)
+            claim.run.run_id,
+            claim.lease_token,
+            result_for(uuid4(), RunStatus.SUCCEEDED),
         )
     assert await store.get(claim.run.run_id) == claim.run
 
@@ -738,10 +840,14 @@ async def test_agent_context_excludes_blocked_failed_and_unfinished_runs() -> No
     store = FakeStore()
     session_id = store.add_session()
 
-    blocked_by_g5 = await submit(store, session_id, key="key-g5-blocked", content="injection")
+    blocked_by_g5 = await submit(
+        store, session_id, key="key-g5-blocked", content="injection"
+    )
     await store.record_screen(blocked_by_g5.run_id, passed=False)
 
-    async def run_to(key: str, content: str, status: RunStatus, answer: str | None) -> None:
+    async def run_to(
+        key: str, content: str, status: RunStatus, answer: str | None
+    ) -> None:
         run = await submit(store, session_id, key=key, content=content)
         await store.record_screen(run.run_id, passed=True)
         claim = await store.claim(run.run_id)
@@ -750,7 +856,9 @@ async def test_agent_context_excludes_blocked_failed_and_unfinished_runs() -> No
         await store.update_status(run.run_id, claim.lease_token, result)
 
     await run_to("key-succeeded", "good question", RunStatus.SUCCEEDED, "good answer")
-    await run_to("key-abstained", "obscure question", RunStatus.ABSTAINED, "no evidence")
+    await run_to(
+        "key-abstained", "obscure question", RunStatus.ABSTAINED, "no evidence"
+    )
     await run_to("key-g7-blocked", "bad output", RunStatus.BLOCKED, None)
     await run_to("key-failed", "crashed", RunStatus.FAILED, None)
     await submit(store, session_id, key="key-unscreened", content="not screened yet")
@@ -778,7 +886,10 @@ async def test_orchestrator_yields_retrieved_ids_before_the_draft(
 ) -> None:
     run = orchestrator.run(uuid4(), mode, "question", AgentContext(), LIMITS)
     events = [e async for e in run]
-    assert events == [RetrievedEvent(passage_ids=[7]), DraftResult(answer=f"{mode} answer")]
+    assert events == [
+        RetrievedEvent(passage_ids=[7]),
+        DraftResult(answer=f"{mode} answer"),
+    ]
 
 
 # Evidence
@@ -859,7 +970,9 @@ async def test_usage_accumulates_across_attempts() -> None:
     store.now += LEASE
     second = await store.claim(first.run.run_id)
     assert second is not None
-    run = await store.add_usage(first.run.run_id, second.lease_token, 200, Decimal("0.10"))
+    run = await store.add_usage(
+        first.run.run_id, second.lease_token, 200, Decimal("0.10")
+    )
     assert (run.tokens, run.est_cost_usd) == (300, Decimal("0.15"))
 
 
@@ -890,7 +1003,9 @@ def test_run_limits_must_be_positive() -> None:
         ("assistant", False, False),
     ],
 )
-def test_only_assistant_messages_have_a_result(role: str, has_result: bool, valid: bool) -> None:
+def test_only_assistant_messages_have_a_result(
+    role: str, has_result: bool, valid: bool
+) -> None:
     result = result_for(uuid4(), RunStatus.ABSTAINED) if has_result else None
     data = {"role": role, "content": "x", "created_at": NOW, "result": result}
     if valid:
@@ -924,12 +1039,16 @@ async def test_events_are_numbered_across_attempts() -> None:
     store = FakeStore()
     first = await claimed_run(store, store.add_session())
     run_id = first.run.run_id
-    stage = await store.append(run_id, first.lease_token, StageEvent(stage=Stage.SEARCHING))
+    stage = await store.append(
+        run_id, first.lease_token, StageEvent(stage=Stage.SEARCHING)
+    )
     store.now += LEASE
     second = await store.claim(run_id)
     assert second is not None
     tool = await store.append(
-        run_id, second.lease_token, ToolEvent(tool=ToolName.SEARCH_LITERATURE, latency_ms=12)
+        run_id,
+        second.lease_token,
+        ToolEvent(tool=ToolName.SEARCH_LITERATURE, latency_ms=12),
     )
     assert [(e.seq, e.type) for e in (stage, tool)] == [(0, "stage"), (1, "tool")]
     assert await store.list_events(run_id) == [stage, tool]
@@ -954,7 +1073,9 @@ async def test_source_viewer_returns_only_cited_passages() -> None:
     run_id = claim.run.run_id
     await store.record(run_id, claim.lease_token, [7, 8])
     assert await store.get_cited_passage(run_id, 7) is None  # nothing released yet
-    await store.update_status(run_id, claim.lease_token, result_for(run_id, RunStatus.SUCCEEDED))
+    await store.update_status(
+        run_id, claim.lease_token, result_for(run_id, RunStatus.SUCCEEDED)
+    )
     assert await store.get_cited_passage(run_id, 7) == store.indexed[7]
     assert await store.get_cited_passage(run_id, 8) is None  # retrieved, not cited
     del store.indexed[7]

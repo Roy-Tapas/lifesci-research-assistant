@@ -12,12 +12,14 @@ from typing import Literal
 import httpx
 import uvicorn
 from core.contracts import AgentContext, RunLimits, ToolName
+from core.logs import RunIdMiddleware, configure_logging
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from lifesci_agent.agent_settings import AgentSettings, load_agent_settings
 from lifesci_agent.baseline_events import DraftFn, default_draft_fn, run_baseline
+from lifesci_agent.mcp_auth import auth_headers
 from lifesci_agent.runner import ErrorOut, ResultOut, RunEvent, run_agent
 
 log = logging.getLogger(__name__)
@@ -35,6 +37,7 @@ async def list_kb_tools(settings: AgentSettings) -> set[str]:
     neither the database nor Vertex. Any failure raises."""
     headers = {
         TOKEN_HEADER: settings.mcp_token.get_secret_value(),
+        **auth_headers(settings.mcp_url),
         "Accept": "application/json, text/event-stream",
     }
     body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {}}
@@ -100,19 +103,33 @@ def create_app(
     list_tools: ListTools = list_kb_tools,
 ) -> FastAPI:
     app = FastAPI(title="lifesci-agent")
+    app.add_middleware(RunIdMiddleware)
 
-    @app.get("/healthz", response_model=None)
-    async def healthz() -> JSONResponse:
-        """Healthy only if the kb MCP server lists all five retrieval tools."""
+    # /healthz and /readyz serve compose and the startup probe. Cloud Run answers some paths
+    # ending in "z" itself when called through a run.app address, so /health and /ready are the
+    # paths for the smoke test and operators.
+    @app.get("/healthz")
+    @app.get("/health")
+    async def healthz() -> dict[str, str]:
+        """Liveness, and the Cloud Run startup probe: the process is up and serving. It calls
+        nothing else. A probe that needs MCP, IAM or the network fails a first deployment, where
+        the invoker binding to MCP is created after the services (ADR 0022)."""
+        return {"status": "ok"}
+
+    @app.get("/readyz", response_model=None)
+    @app.get("/ready", response_model=None)
+    async def readyz() -> JSONResponse:
+        """Ready only if the kb MCP server lists all five retrieval tools. Never used as a
+        startup probe; `06-smoke-test.ps1` and operators call it."""
         try:
             tools = await list_tools(settings or load_agent_settings())
         except Exception as exc:  # noqa: BLE001  any failure means the tools are not available
-            log.warning("healthz: kb tools not listed: %s", type(exc).__name__)
+            log.warning("readyz: kb tools not listed: %s", type(exc).__name__)
             return JSONResponse({"status": "tools_unavailable"}, status_code=503)
         if not EXPECTED_TOOLS <= tools:
-            log.warning("healthz: kb tools missing: %d", len(EXPECTED_TOOLS - tools))
+            log.warning("readyz: kb tools missing: %d", len(EXPECTED_TOOLS - tools))
             return JSONResponse({"status": "tools_unavailable"}, status_code=503)
-        return JSONResponse({"status": "ok"})
+        return JSONResponse({"status": "ready"})
 
     @app.post("/runs")
     async def runs(request: RunRequest) -> StreamingResponse:
@@ -142,10 +159,13 @@ def create_app(
 
 
 def main() -> None:
-    logging.basicConfig(level=logging.WARNING)
-    logging.getLogger("lifesci_agent").setLevel(logging.INFO)  # the finished-run lines
+    cloud = bool(os.environ.get("K_SERVICE"))
+    configure_logging(
+        "agent", cloud=cloud
+    )  # INFO for our own loggers: the finished-run lines
     uvicorn.run(
         create_app(load_agent_settings()),
         host=os.environ.get("AGENT_HOST", "127.0.0.1"),
         port=int(os.environ.get("AGENT_PORT", "8002")),
+        access_log=not cloud,
     )

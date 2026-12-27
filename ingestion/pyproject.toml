@@ -8,6 +8,7 @@ authors = [
 ]
 requires-python = ">=3.12"
 dependencies = [
+    "cloudauth",
     "httpx>=0.29.0",
     "lxml>=6.2.1",
     "psycopg[binary]>=3.3.10",
@@ -25,3 +26,4 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 retrieval = { workspace = true }
+cloudauth = { workspace = true }

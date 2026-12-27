@@ -1,4 +1,4 @@
-"""Baseline cited answer: hybrid search (rerank off), then one Claude call (ADR 0008 adapter).
+"""Baseline cited answer: hybrid search (rerank off) through MCP, then one Claude call (ADR 0008).
 
 The model SDK lives here, not in ``core``. Retrieved text is untrusted data: it is placed in the
 user turn only, and every citation the model returns is checked in application code.
@@ -10,7 +10,6 @@ from collections.abc import Callable, Sequence
 from decimal import Decimal
 from typing import Any
 
-import psycopg
 from anthropic import Anthropic
 from core.baseline import (
     BASELINE_SCHEMA,
@@ -35,7 +34,6 @@ from core.gates import (
 from core.tools import Passage
 from dotenv import load_dotenv
 from pydantic import Field, HttpUrl, ValidationError
-from retrieval.search import Embed, existing_passages, hybrid_search
 
 log = logging.getLogger(__name__)
 
@@ -44,7 +42,8 @@ TOP_K = 10
 MAX_TOKENS = 2000
 PER_MTOK = Decimal(1_000_000)
 
-Search = Callable[..., list[Passage]]
+# search(question, k): the top k passages, in ranked order. Production: lifesci_agent.mcp_search.
+Search = Callable[[str, int], list[Passage]]
 
 
 class Pricing(Contract):
@@ -241,16 +240,17 @@ class BaselineDrafted(Contract):
         default_factory=list
     )  # G6 reasons that caused a retry
     repaired: bool = False  # True if the follow-up call was made
+    # What the search cost (the query embedding, reported by the MCP service). Not in ``usage``,
+    # which is Claude's. The run's recorded cost is the sum, so the spend cap sees both.
+    retrieval_cost_usd: Decimal = Decimal(0)
 
 
 def draft_answer(
-    conn: psycopg.Connection,
     question: str,
     *,
+    search: Search,
     client: Anthropic | None = None,
     model: str | None = None,
-    embed: Embed | None = None,
-    search: Search = hybrid_search,
     pricing: Pricing | None = None,
     repair: bool = False,
 ) -> BaselineDrafted:
@@ -261,10 +261,14 @@ def draft_answer(
     are counted in the usage. The API still runs G6 on whatever is returned.
     """
     chosen = model or model_name()
-    passages = search(conn, question, k=TOP_K, rerank=False, embed=embed)
+    passages = search(question, TOP_K)
+    retrieval_cost = Decimal(getattr(passages, "est_cost_usd", 0))
     if not passages:
         return BaselineDrafted(
-            passages=[], failure=BaselineFlag.NO_PASSAGES, model=chosen
+            passages=[],
+            failure=BaselineFlag.NO_PASSAGES,
+            model=chosen,
+            retrieval_cost_usd=retrieval_cost,
         )
 
     response = ask_model(client or make_client(), chosen, question, passages)
@@ -309,28 +313,21 @@ def draft_answer(
         model=chosen,
         repair_codes=codes,
         repaired=repaired,
+        retrieval_cost_usd=retrieval_cost,
     )
 
 
 def answer_question(
-    conn: psycopg.Connection,
     question: str,
     *,
+    search: Search,
     client: Anthropic | None = None,
     model: str | None = None,
-    embed: Embed | None = None,
-    search: Search = hybrid_search,
     pricing: Pricing | None = None,
 ) -> BaselineResult:
     """Retrieve, ask Claude once, validate the citations."""
     drafted = draft_answer(
-        conn,
-        question,
-        client=client,
-        model=model,
-        embed=embed,
-        search=search,
-        pricing=pricing,
+        question, search=search, client=client, model=model, pricing=pricing
     )
     chosen = drafted.model
     if drafted.failure is BaselineFlag.NO_PASSAGES:
@@ -347,7 +344,13 @@ def answer_question(
 
     supplied = {p.passage_id for p in drafted.passages}
     cited = {c.passage_id for c in draft.citations}
-    found = existing_passages(conn, sorted(cited & supplied))
+    # A passage the search returned exists by construction, so no database lookup is needed: the
+    # provenance comes from the passages themselves.
+    found = {
+        p.passage_id: (p.document_id, p.section)
+        for p in drafted.passages
+        if p.passage_id in cited
+    }
     decision = validate_baseline(draft, supplied, set(found))
     return BaselineResult(
         status=decision.status,

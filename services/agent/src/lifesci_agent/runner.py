@@ -27,6 +27,7 @@ from claude_agent_sdk import (
     query,
 )
 from core.contracts import Contract, DraftResult, RetrievedEvent, ToolName
+from core.logs import run_headers
 from pydantic import Field, ValidationError
 
 from lifesci_agent.agent_settings import AgentSettings
@@ -40,7 +41,9 @@ from lifesci_agent.hooks import (
     make_post_tool_use,
     pre_tool_use,
 )
+from lifesci_agent.mcp_auth import auth_headers
 from lifesci_agent.prompts import (
+    ABSTAIN_CODES_PROMPT,
     RESEARCH_PROMPT,
     REVIEW_PROMPT,
     SUPERVISOR_PROMPT,
@@ -59,7 +62,7 @@ OUTPUT_INSTRUCTIONS = """\
 Final output format: reply with the JSON object required by the output schema: "answer", \
 "citations" (each with the integer "passage_id" and the exact "quote" copied word for word \
 from that passage, at most 500 characters) and "limitations". When you abstain, citations is \
-empty."""
+empty and "abstain_code" is one code; otherwise it is null."""
 
 Query = Callable[..., AsyncIterator[Any]]
 
@@ -70,7 +73,7 @@ def _kb(*tools: ToolName) -> list[str]:
 
 def system_prompt() -> str:
     skill = load_skill(SKILL_NAME)
-    return f"{SUPERVISOR_PROMPT}\n\n## Skill: {skill.name}\n{skill.body}\n\n{OUTPUT_INSTRUCTIONS}"
+    return f"{SUPERVISOR_PROMPT}\n\n{ABSTAIN_CODES_PROMPT}\n## Skill: {skill.name}\n{skill.body}\n\n{OUTPUT_INSTRUCTIONS}"
 
 
 def build_options(
@@ -101,7 +104,11 @@ def build_options(
             "kb": {
                 "type": "http",
                 "url": settings.mcp_url,
-                "headers": {TOKEN_HEADER: settings.mcp_token.get_secret_value()},
+                "headers": {
+                    TOKEN_HEADER: settings.mcp_token.get_secret_value(),
+                    **auth_headers(settings.mcp_url),
+                    **run_headers(),
+                },
             }
         },
         agents={

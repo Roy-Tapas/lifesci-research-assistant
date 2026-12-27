@@ -10,9 +10,9 @@ Each gate runs in API code. In the diagrams it is a shaded, numbered box on the 
 
 | Gate | Check |
 |---|---|
-| G1 | Verify the IAP JWT |
+| G1 | Verify the caller. Public deployment: the signed visitor assertion from the UI ([ADR 0019](../adr/0019-public-access-without-login.md)); the IAP JWT of ADR 0005 is superseded for it |
 | G2 | Session and run ownership |
-| G3 | Kill switch, before the body is parsed and again when a run is claimed. Daily quotas (10 questions per user, 100 overall), reserved in the transaction that creates a new run |
+| G3 | Kill switch, before the body is parsed and again when a run is claimed. Daily quotas, reserved in the transaction that creates a new run. Built in the API and database (migration 006), values stored in `app.controls` ([ADR 0019](../adr/0019-public-access-without-login.md)): public pool 5 per visitor, 10 per network, 25 in total and a $5 spend cap; recruiter-link pool 10 per link, 30 in total and a separate $5 cap; a busy check that uses no question; refunds for system errors and for G6 or G7 blocks (at most 2 a day). Local development may override the visitor limit, daily total and public cap through environment variables |
 | G4 | Input validation (up to 2,000 characters, typed contract) |
 | G5 | Model Armor screen of the question |
 | G6 | At least one citation. Every cited ID is an indexed passage and is in this run's `app.evidence_refs` (retrieved in this run). Every quote appears in its passage |

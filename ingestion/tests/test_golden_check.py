@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 import psycopg
-from conftest import FakeEmbedder
+from embedders import FakeEmbedder
 from test_pipeline import make_corpus
 
 from ingestion import golden_check, pipeline

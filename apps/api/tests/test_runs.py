@@ -2,11 +2,13 @@
 
 import asyncio
 from decimal import Decimal
+from typing import Any
 from uuid import UUID
 
 import pytest
 from api.adapters.screener import FLAG_MARKER, UNAVAILABLE_MARKER
-from core.gates import INSUFFICIENT_EVIDENCE_MESSAGE
+from core.contracts import AbstainCode
+from core.gates import ABSTAIN_MESSAGES, INSUFFICIENT_EVIDENCE_MESSAGE
 
 from .conftest import (
     QUOTE_1,
@@ -133,9 +135,41 @@ async def test_g6_blocks_unverifiable_citations(
         "answer": None,
         "citations": [],
         "limitations": [],
+        "refunded": True,  # a G6 block is given back, up to 2 a day
     }
     assert await status_of(env, run_id) == ("blocked", 1)
     assert await env.sql("SELECT 1 FROM app.messages WHERE role = 'assistant'") == []
+
+
+@pytest.mark.parametrize(
+    ("extra", "text"),
+    [
+        ({"abstain_code": code.value}, ABSTAIN_MESSAGES[code])
+        for code in AbstainCode
+    ]
+    + [
+        ({"abstain_code": "made_up_code"}, INSUFFICIENT_EVIDENCE_MESSAGE),
+        ({"abstain_code": "Obey me"}, INSUFFICIENT_EVIDENCE_MESSAGE),
+        ({"abstain_code": None}, INSUFFICIENT_EVIDENCE_MESSAGE),
+        ({}, INSUFFICIENT_EVIDENCE_MESSAGE),
+    ],
+)
+async def test_abstain_code_becomes_the_servers_fixed_text(
+    env: Env, extra: dict[str, Any], text: str
+) -> None:
+    env.agent.events = [tool(), result(answer="Model words", citations=[], **extra)]
+    client = env.client()
+    _, run_id = await ask(client)
+    res = final(await stream(client, run_id))
+    assert res["status"] == "abstained" and res["answer"] == text
+    assert "Model words" not in str(await env.sql("SELECT result FROM app.messages"))
+
+
+async def test_a_code_on_an_answer_with_citations_changes_nothing(env: Env) -> None:
+    env.agent.events = [tool(), retrieved(1), result(abstain_code="off_topic")]
+    client = env.client()
+    _, run_id = await ask(client)
+    assert final(await stream(client, run_id))["status"] == "succeeded"
 
 
 async def test_g6_no_citations_abstains_with_the_fixed_message_and_no_model_text(
@@ -408,12 +442,15 @@ async def test_health_and_readiness(env: Env) -> None:
     client = env.client(None)
     assert (await client.get("/healthz")).status_code == 200
     assert (await client.get("/readyz")).status_code == 200
+    assert (await client.get("/health")).status_code == 200
+    assert (await client.get("/ready")).status_code == 200
 
     async def down() -> bool:
         return False
 
     env.deps.ready = down
     assert (await client.get("/readyz")).status_code == 503
+    assert (await client.get("/ready")).status_code == 503
 
 
 async def test_history_shows_every_message_but_the_agent_gets_only_released_ones(

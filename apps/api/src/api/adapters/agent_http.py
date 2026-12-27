@@ -25,6 +25,7 @@ from core.contracts import (
     ToolName,
     UsageEvent,
 )
+from core.logs import bind_run_id, run_headers
 from pydantic import ValidationError
 
 STAGE_OF_TOOL: dict[ToolName, Stage] = {
@@ -117,11 +118,16 @@ class HttpAgentOrchestrator:
             "context": context.model_dump(mode="json"),
             "limits": limits.model_dump(mode="json"),
         }
+        bind_run_id(
+            run_id
+        )  # sent on to the agent, which sends it on to the MCP service
         yield StageEvent(stage=Stage.PLANNING)
         stage: Stage | None = Stage.PLANNING
         drafted = False
         try:
-            async with self.client.stream("POST", "/runs", json=body) as response:
+            async with self.client.stream(
+                "POST", "/runs", json=body, headers=run_headers()
+            ) as response:
                 if response.status_code != 200:
                     raise AgentRunError("agent service refused the run")
                 async for line in response.aiter_lines():

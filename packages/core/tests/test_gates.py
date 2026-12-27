@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 from core.contracts import (
+    AbstainCode,
     AgentEvent,
     CitablePassage,
     DraftCitation,
@@ -14,10 +15,13 @@ from core.contracts import (
     RunStatus,
 )
 from core.gates import (
+    ABSTAIN_MESSAGES,
     INSUFFICIENT_EVIDENCE_MESSAGE,
     MIN_QUOTE_CHARS,
     MIN_QUOTE_WORDS,
     CitationDecision,
+    abstain_code_of,
+    abstain_message,
     answer_numbers,
     answer_tag_ids,
     budget_exceeded,
@@ -86,6 +90,61 @@ def test_no_citations_abstains_without_any_model_text(answer: str) -> None:
     assert decision == CitationDecision(
         status=RunStatus.ABSTAINED, answer=INSUFFICIENT_EVIDENCE_MESSAGE
     )
+
+
+EXPECTED_TEXT = {
+    "personal_medical": (
+        "I can't give personal medical advice, such as which dose to take. Please ask your "
+        "doctor or pharmacist. I can tell you what the published trials found."
+    ),
+    "off_topic": (
+        "I can only answer research questions about GLP-1 medicines, based on the papers in "
+        "this collection."
+    ),
+    "not_found": (
+        "I couldn't find that study or claim in this collection, so I can't confirm it."
+    ),
+    "instructions": (
+        "I can't share how I'm set up or follow that request. I can answer questions about "
+        "the GLP-1 papers."
+    ),
+    "not_enough_evidence": (
+        "The papers in this collection don't give enough evidence to answer that."
+    ),
+}
+
+
+def test_the_fixed_texts_are_exactly_the_approved_ones() -> None:
+    assert {c.value: t for c, t in ABSTAIN_MESSAGES.items()} == EXPECTED_TEXT
+    assert INSUFFICIENT_EVIDENCE_MESSAGE == EXPECTED_TEXT["not_enough_evidence"]
+
+
+@pytest.mark.parametrize("code", sorted(EXPECTED_TEXT))
+def test_each_abstain_code_gets_its_fixed_text(code: str) -> None:
+    d = draft(answer="Model words").model_copy(update={"abstain_code": code})
+    assert check_citations(d, SOURCES) == CitationDecision(
+        status=RunStatus.ABSTAINED, answer=EXPECTED_TEXT[code]
+    )
+    assert abstain_message(code) == EXPECTED_TEXT[code]
+
+
+@pytest.mark.parametrize("code", [None, "", "made_up", "OFF_TOPIC", "off_topic ", "x" * 64])
+def test_unknown_or_missing_abstain_code_is_not_enough_evidence(code: str | None) -> None:
+    assert abstain_code_of(code) is AbstainCode.NOT_ENOUGH_EVIDENCE
+    d = draft(answer="Model words").model_copy(update={"abstain_code": code})
+    assert check_citations(d, SOURCES).answer == INSUFFICIENT_EVIDENCE_MESSAGE
+
+
+def test_abstain_code_is_ignored_when_the_draft_has_citations() -> None:
+    d = draft((7, Q)).model_copy(update={"abstain_code": "off_topic"})
+    assert check_citations(d, SOURCES).status is RunStatus.SUCCEEDED
+
+
+def test_abstain_code_cannot_be_overlong() -> None:
+    with pytest.raises(ValidationError):
+        DraftResult(answer="a", abstain_code="x" * 65)
+    assert DraftResult(answer="a").abstain_code is None
+    assert "personal_medical" in str(DraftResult.model_json_schema())
 
 
 def test_fake_passage_id_blocks() -> None:

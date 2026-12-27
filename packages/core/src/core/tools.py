@@ -22,7 +22,11 @@ class SearchFilters(Contract):
 
     @model_validator(mode="after")
     def check_year_order(self) -> Self:
-        if self.year_from is not None and self.year_to is not None and self.year_from > self.year_to:
+        if (
+            self.year_from is not None
+            and self.year_to is not None
+            and self.year_from > self.year_to
+        ):
             raise ValueError("year_from must not be after year_to")
         return self
 
@@ -135,7 +139,9 @@ class CitationCheck(Contract):
     def check_provenance_matches_existence(self) -> Self:
         provenance = (self.document_id, self.section, self.license)
         if self.exists and any(value is None for value in provenance):
-            raise ValueError("an existing passage needs document_id, section and license")
+            raise ValueError(
+                "an existing passage needs document_id, section and license"
+            )
         if not self.exists and any(value is not None for value in provenance):
             raise ValueError("a missing passage cannot have provenance")
         return self

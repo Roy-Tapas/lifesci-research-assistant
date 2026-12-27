@@ -35,31 +35,62 @@ def test_ndjson_line() -> None:
 ALL_TOOLS = set(server.EXPECTED_TOOLS)
 
 
-def health(lister: server.ListTools) -> tuple[int, dict[str, str]]:
+def probe(path: str, lister: server.ListTools) -> tuple[int, dict[str, str]]:
     app = server.create_app(SETTINGS, boom_run, list_tools=lister)
-    response = TestClient(app).get("/healthz")
+    response = TestClient(app).get(path)
     return response.status_code, response.json()
 
 
-def test_healthz_is_ok_when_all_kb_tools_are_listed() -> None:
+def test_healthz_is_ok_even_when_mcp_is_unreachable_and_never_calls_it() -> None:
+    """The startup probe must not depend on MCP, IAM or the network (the first-deploy failure)."""
+    calls: list[int] = []
+
+    async def lister(settings: AgentSettings) -> set[str]:
+        calls.append(1)
+        raise httpx.HTTPStatusError(
+            "403",
+            request=httpx.Request("POST", "http://x"),
+            response=httpx.Response(403),
+        )
+
+    assert probe("/healthz", lister) == (200, {"status": "ok"})
+    assert calls == []
+
+
+def test_health_and_ready_aliases_answer_like_the_z_paths() -> None:
+    """Cloud Run never forwards /healthz to the container through run.app; /health must work."""
+
+    async def ok(settings: AgentSettings) -> set[str]:
+        return set(server.EXPECTED_TOOLS)
+
+    assert probe("/health", ok) == (200, {"status": "ok"})
+    assert probe("/ready", ok) == (200, {"status": "ready"})
+
+
+def test_healthz_needs_no_settings_at_all() -> None:
+    app = server.create_app(None, boom_run)
+    assert TestClient(app).get("/healthz").json() == {"status": "ok"}
+
+
+def test_readyz_is_ready_when_all_kb_tools_are_listed() -> None:
     async def lister(settings: AgentSettings) -> set[str]:
         return ALL_TOOLS | {"extra"}
 
-    assert health(lister) == (200, {"status": "ok"})
+    assert probe("/readyz", lister) == (200, {"status": "ready"})
 
 
-def test_healthz_is_unhealthy_when_a_tool_is_missing() -> None:
+def test_readyz_is_unavailable_when_a_tool_is_missing() -> None:
     async def lister(settings: AgentSettings) -> set[str]:
         return ALL_TOOLS - {"search_literature"}
 
-    assert health(lister) == (503, {"status": "tools_unavailable"})
+    assert probe("/readyz", lister) == (503, {"status": "tools_unavailable"})
 
 
-def test_healthz_is_unhealthy_when_mcp_cannot_be_reached() -> None:
+def test_readyz_is_unavailable_when_mcp_cannot_be_reached() -> None:
     async def lister(settings: AgentSettings) -> set[str]:
         raise ConnectionError("secret detail")
 
-    status, body = health(lister)
+    status, body = probe("/readyz", lister)
     assert (status, body) == (503, {"status": "tools_unavailable"})
     assert "secret" not in json.dumps(body)
 

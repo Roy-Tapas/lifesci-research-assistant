@@ -11,6 +11,7 @@ members = [
     "services/mcp",
     "services/agent",
     "packages/core",
+    "packages/cloudauth",
     "packages/retrieval",
     "ingestion",
     "evals",
@@ -18,6 +19,7 @@ members = [
 
 [tool.uv.sources]
 core = { workspace = true }
+cloudauth = { workspace = true }
 ingestion = { workspace = true }
 evals = { workspace = true }
 retrieval = { workspace = true }
@@ -29,6 +31,7 @@ ui = { workspace = true }
 [dependency-groups]
 dev = [
     "core",
+    "cloudauth",
     "evals",
     "ingestion",
     "retrieval",
@@ -46,3 +49,10 @@ dev = [
 
 [tool.mypy]
 files = ["ingestion/src", "ingestion/tests", "evals", "packages", "apps/api", "apps/ui", "services/agent", "services/mcp", "scripts/mcp_demo.py", "scripts/run_agent_golden.py", "scripts/run_api_e2e.py"]
+
+[tool.pytest.ini_options]
+# One `pytest` over the whole repo. Two files named conftest.py share one module name and clash,
+# so ingestion and deploy keep their fixtures in uniquely named modules that the root conftest.py
+# loads. pythonpath makes those and the shared test helpers (ps_harness, fakes, embedders) importable.
+pythonpath = ["deploy/tests", "ingestion/tests"]
+asyncio_default_fixture_loop_scope = "function"

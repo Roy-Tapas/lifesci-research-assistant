@@ -122,3 +122,12 @@ def test_load_skill_from_custom_dir(tmp_path: Path) -> None:
     d.mkdir()
     (d / "SKILL.md").write_text("---\nname: demo\ndescription: d\n---\nHi", "utf-8")
     assert p.load_skill("demo", tmp_path).body == "Hi"
+
+
+def test_system_prompt_names_every_abstain_code() -> None:
+    from core.contracts import AbstainCode
+    from lifesci_agent.runner import system_prompt
+
+    for code in AbstainCode:
+        assert f'"{code.value}"' in p.ABSTAIN_CODES_PROMPT
+        assert f'"{code.value}"' in system_prompt()

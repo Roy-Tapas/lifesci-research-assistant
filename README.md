@@ -8,35 +8,107 @@ LifeSci answers questions about GLP-1 and metabolic disease research from a smal
 - **An agent does the research.** One Claude subagent searches the papers, and another reviews the draft.
 - **It is measured against a simpler baseline.** On 10 test questions, the agent answered 7 of 7 answerable ones correctly and the baseline, even with one retry, answered 2 of 7. Both are weak at declining questions the papers can't answer.
 
-This repository is the local version, which runs with Docker Compose. User identity and the safety screening gates are local stand-ins. A Google Cloud deployment is in progress.
+**The app is live on Google Cloud: <https://lifesci-ui-771280243880.us-central1.run.app>.** No login is needed. The same code also runs locally with Docker Compose (see [Quick start](#quick-start)); locally, user identity and the safety screening gates are stand-ins. See [Live on Google Cloud](#live-on-google-cloud).
 
-![The LifeSci Research Intelligence web app: a question about semaglutide weight loss at two years, a cited answer with [P132] and [P139] tags in the chat, and the Status panel listing the search, review and reading steps with their timings](docs/images/app-screenshot.png)
+![The live LifeSci Research Intelligence web app: a finished answer about the STEP 5 trial (semaglutide 2.4 mg, a mean weight change of -15.2% at week 104 against -2.6% for placebo) with [P132] and [P138] citation tags in the chat, and the Status panel listing the planning, searching, reviewing, reading and drafting steps with their timings and the result "Finished: answered"](docs/images/app-screenshot.png)
 
-*Agentic mode answering a question about the STEP 5 trial, with citations*
+*The live app (agentic mode) after answering a question about the STEP 5 trial: the answer cites passages P132 and P138, and the Status panel shows each step*
+
+## Live on Google Cloud
+
+The deployment is described by code in this repository: [Terraform](infra/terraform) for the infrastructure and [PowerShell scripts](scripts/deploy) for each deployment step. Design decisions: [ADR 0019](docs/adr/0019-public-access-without-login.md) (public access and limits) and [ADR 0020](docs/adr/0020-google-cloud-deployment.md) (the cloud build). The step-by-step guide to deploying your own copy is the [deploy runbook](docs/deploy-runbook.md). The runbook and ADR 0020 were written before the first deployment, so lines in them such as "nothing has been created yet" describe that time, not today.
+
+What runs, as defined in the Terraform:
+
+- Four Cloud Run services: `ui` (the only public one), `api`, `agent` and `mcp`. They scale to zero. The API is pinned to one instance (its replay and rate-limit records are in memory) and the agent to at most three.
+- Cloud SQL for PostgreSQL 17 with a private address only (no public IP), SSL required, daily backups kept for 7 days, point-in-time recovery and deletion protection. It holds pgvector and the `pg_textsearch` BM25 index.
+- Secret Manager for every secret, Artifact Registry for images pinned by digest, Cloud Scheduler for two maintenance jobs (settle abandoned runs every 5 minutes, delete expired data daily), and Cloud Run jobs for migration, ingestion and operator commands.
+- Model Armor for the input and output screens (G5 and G7), Vertex AI for embeddings, Cloudflare Turnstile for the human check, and the Anthropic API for Claude.
+- Alerts for server errors, the kill switch, spend caps and Model Armor failures, and request logs kept for 7 days.
+
+Google Cloud's fixed cost, from the runbook's own estimate (prices checked 25 December 2026, not a bill), is about $28 to $35 a month, almost all of it the database. Claude usage is separate and bounded by the caps below.
+
+### Limits
+
+These are the defaults in the database migration ([006_budgets.sql](db/migrations/006_budgets.sql) and [008_retention.sql](db/migrations/008_retention.sql)). Each one is a row in a settings table that the operator can change without a deployment.
+
+| Limit | Default |
+|---|---|
+| Questions per visitor, per day | 5 |
+| Questions per network, per day (public visitors) | 10 |
+| Questions for all public visitors, per day | 25, with a hard $5 spend cap |
+| Recruiter links | One link per company, 10 questions a day each, 30 across all links, a separate $5 cap, valid for 14 days, revocable and renewable |
+| Questions running at once | 3 in total, 2 for public visitors |
+| Spend reserved before a run starts | $0.50, settled to the real cost afterwards |
+| Question length | 2,000 characters |
+| Request bodies | 32 KiB for a question, 512 KiB on any UI route, uploads closed |
+| Stored sessions and network hashes | Sessions 7 days, network hashes 2 days |
+| Kill switch | An operator command stops all new questions |
+
+Public visitors and recruiter links have separate budgets that never borrow from each other. A question that fails on our side (a screening outage, a system error) is refunded and does not count toward the limits.
+
+### Security
+
+- **Only the UI is public.** Terraform grants the `allUsers` invoker role on the `ui` service alone, behind a switch that is off by default. Each service accepts calls only from the one before it (ui to api to agent to mcp), proved with Google ID tokens; the agent and MCP service also share a token.
+- **No keys, no secrets in files.** Services run as eight separate service accounts, and no service account keys are created. Terraform creates empty secrets; scripts fill them without printing values. A test checks that state, plans, variable files and backups are ignored by Git and by Docker, and gitleaks is clean on the full history.
+- **Least privilege in the database.** Three login roles: the MCP service can only read the knowledge tables; the API can read and write the app tables (the audit table is append-only) but can only read the knowledge tables; ingestion can write the knowledge tables and cannot see the app tables. Tests run dozens of forbidden statements against a migrated database to check this.
+- **Real screening in the cloud.** The API calls Model Armor before a run (G5) and before an answer is released (G7). If Model Armor cannot answer, the run fails instead of letting unscreened text through, and a failed screen of the question is refunded. In cloud mode the API refuses to start without a Model Armor template, so the local stand-in cannot be used by mistake.
+- **Visitors cannot see each other.** Each visitor has a signed cookie, a Turnstile check and a signed 60-second assertion between the UI and the API. Another visitor's session, run or passage returns the same 404 as one that does not exist. The network limit uses a keyed daily hash of the network, never the address.
+- **Model and paper text is shown as inert text.** Links, images and markup in an answer, a quote or a paper are not rendered. For refusals the UI shows only the server's fixed texts.
+- **Attack testing.** Before going public I attacked my own app with a written plan: [plan](docs/attack-test-plan.md) and [results](docs/attack-test-results.md). Free attacks (forged and replayed identity, cookie and header tricks, 30 questions at once, oversized and malformed input, planted markup, near-miss admin tokens) run as tests. Eight paid prompt-injection, jailbreak, off-topic, false-claim and made-up-citation questions were run against the local app and cost $0.38 in total. The round found and fixed five problems: a question sent before the human check finished was refused, request bodies were unbounded, a NUL character caused a server error, the UI's upload routes were open, and model text was rendered as markdown. Each has a regression test.
+
+### What is not proven
+
+- Model Armor was not part of the attack round (the local stand-in was used). The Turnstile checks were tested against a fake that behaves like Cloudflare, not against Cloudflare.
+- Replay protection and rate limits live in memory in each instance, which is why the API is held at one instance and the UI's limits would double with two.
+- The network limit relies on the right-most `X-Forwarded-For` entry being the real visitor. Google's documentation does not confirm this for a direct `run.app` address, so the runbook has a check to run after going public. It is a fairness control, not a security boundary: the visitor, daily and spend limits do not depend on it.
+- The corpus is 50 papers, the evaluation numbers below come from local runs, and a cited quote can be real and still not support the claim.
 
 ## Architecture
+
+The local stack, with the gates and the read-only boundary:
 
 ```mermaid
 flowchart LR
     U[User] --> UI[Gradio UI<br/>thin client]
     UI -- HTTP + SSE --> API[FastAPI API<br/>gates G1-G7, quotas, runs]
     API -- HTTP --> AG[Agent service<br/>supervisor + research + review subagents]
-    AG -- MCP, token --> MCP[MCP service<br/>5 read-only tools]
+    AG -- "MCP, token<br/>(agentic and baseline search)" --> MCP[MCP service<br/>5 read-only tools]
     MCP -- read-only role --> DB[(Postgres + pgvector<br/>knowledge / app schemas)]
-    AG -. "baseline mode: read-only role" .-> DB
     API -- "app schema; reads passages for G6" --> DB
     AG -. Anthropic API .-> LLM[Claude]
     MCP -. "query embedding" .-> EMB[Google Vertex AI<br/>embeddings]
-    AG -. "baseline mode: query embedding" .-> EMB
     API -. citation, quote and number checks .-> G6{{G6}}
 ```
 
 The UI never calls the database or the model. Retrieved text is treated as untrusted data. Baseline mode
-runs inside the agent service, so that service also holds a read-only database connection and calls
-Google for the embedding (agentic mode reaches both only through the MCP service). The Vertex AI
-semantic ranker is off by default, and neither the MCP service nor baseline mode calls it; only the
+runs inside the agent service, but its search is one call to the MCP service's `search_literature`
+tool, the same tool the agentic mode uses. The agent service therefore holds no database connection and
+no Google credentials in either mode: only the MCP service reads the database and calls Google for the
+embedding. If the MCP service cannot be reached, a baseline run ends with a system error and Claude is
+not called. The Vertex AI semantic ranker is off by default, and neither the MCP service nor baseline mode calls it; only the
 retrieval evaluation turns it on (`RERANK=on`). Boundaries and decisions are in the
 [ADRs](#documentation).
+
+The same services on Google Cloud:
+
+```mermaid
+flowchart LR
+    V[Visitor] --> UI[ui<br/>Cloud Run, public]
+    UI -. human check .-> TS[Cloudflare Turnstile]
+    UI -- "ID token + signed assertion" --> API[api<br/>Cloud Run, 1 instance]
+    API -. "screen question and answer" .-> MA[Model Armor]
+    API -- "lifesci_api role" --> SQL[(Cloud SQL<br/>PostgreSQL 17, private IP)]
+    API -- "ID token" --> AG[agent<br/>Cloud Run]
+    AG -. Anthropic API .-> LLM[Claude]
+    AG -- "ID token + token" --> MCP[mcp<br/>Cloud Run]
+    MCP -- "read-only role" --> SQL
+    MCP -. embeddings .-> VX[Vertex AI]
+    SCH[Cloud Scheduler] --> JOBS[Cloud Run jobs<br/>sweep, retention]
+    JOBS --> SQL
+```
+
+The UI never calls the database or the model. Services reach Cloud SQL through a private network, and secrets are read from Secret Manager by reference.
 
 ## How answers are checked
 
@@ -53,9 +125,9 @@ An answer is blocked, not shown, when its citation checks fail (gate G6). There 
 
 The model may also abstain when it finds no evidence.
 
-The input and output screening gates, G5 and G7, are local stand-ins that only match a fixed marker
-text. They are not a content filter until the cloud deployment replaces them with Model Armor. This
-repository is Part A, the local system.
+The input and output screening gates, G5 and G7, call Model Armor in the cloud deployment. In the local
+Docker Compose stack they are stand-ins that only match a fixed marker text, so they are not a content
+filter there.
 
 ## Results
 
@@ -135,8 +207,9 @@ Edit `.env` (it is gitignored, never commit it) and set:
 
 Leave the other keys as they are. `DATABASE_URL` picks up `POSTGRES_PASSWORD` by itself, and Compose
 points the containers at the `db` service, so `localhost` in these URLs is fine. Each container gets
-only the variables it needs (not the whole `.env`); the agent's baseline mode reads the database through
-the read-only role in `MCP_DATABASE_URL`, so the password step in step 4 matters for both.
+only the variables it needs (not the whole `.env`). Only the MCP service uses `MCP_DATABASE_URL`, and the
+agent reaches the database only through the MCP service (`MCP_TOKEN`), in both modes, so the password step
+in step 4 matters for every question.
 
 **2. Start the stack**
 
@@ -184,15 +257,21 @@ Notes:
   (Windows). On Linux or macOS change that path to `~/.config/gcloud/application_default_credentials.json`.
 - Compose sets `API_LOCAL_IDENTITY=1`, a local-only test identity header
   ([ADR 0005](docs/adr/0005-user-identity-propagation.md)). Do not expose this stack to a network.
-- Model Armor screening (G5, G7) is a local stub until Part B. Per-user and global daily quotas are set
-  higher than the code defaults in `compose.yaml` for local use.
-- Tests: `uv sync` then `uv run pytest -q` (no paid calls; the services are mocked). With the stack up and
-  the papers loaded, 1002 passed and 1 skipped in about 6.5 minutes on a clean clone. Without the
-  papers and a database, the tests that need them are skipped (858 passed, 145 skipped).
+- Model Armor screening (G5, G7) is a local stub in this stack; the cloud deployment uses the real
+  service. Per-user and global daily quotas are set higher than the code defaults in `compose.yaml` for
+  local use.
+- Tests: `uv sync` then `uv run pytest -q` (no paid calls; the services are mocked). On 27 December 2026
+  the full suite on the author's Windows machine collected 1,863 tests: 1,862 passed and 1 skipped. About
+  half an hour of that is the 197 deploy-script tests, which run the PowerShell deployment scripts against
+  fakes. Tests that need a database or the downloaded papers are skipped when those are missing; this public copy, with a database but without the papers, gives 1,855 passed and 8 skipped. Lint
+  and types: `uv run ruff check .` and `uv run mypy` report no errors.
 - To stop and wipe everything: `docker compose down -v`.
 
 ## Documentation
 
+- Cloud: [deploy runbook](docs/deploy-runbook.md), [deployment order](docs/phase-6-deployment-order.md),
+  [attack test plan](docs/attack-test-plan.md) and [results](docs/attack-test-results.md),
+  [Terraform](infra/terraform)
 - Design: [product brief](docs/product-brief.md), [architecture (C4)](docs/architecture/c4.md),
   [sequences](docs/architecture/sequences.md), [API](docs/api.md), [threat model](docs/threat-model.md),
   [acceptance criteria](docs/acceptance-criteria.md)
@@ -210,7 +289,11 @@ Notes:
   [0015 agent runtime](docs/adr/0015-agent-runtime-supervisor-subagents.md),
   [0016 API gates](docs/adr/0016-api-gates-execution-and-adapters.md),
   [0017 Gradio UI](docs/adr/0017-gradio-ui-thin-client.md),
-  [0018 containers and credentials](docs/adr/0018-container-layout-and-local-credentials.md)
+  [0018 containers and credentials](docs/adr/0018-container-layout-and-local-credentials.md),
+  [0019 public access and limits](docs/adr/0019-public-access-without-login.md),
+  [0020 Google Cloud deployment](docs/adr/0020-google-cloud-deployment.md),
+  [0026 a lost question never hangs](docs/adr/0026-a-lost-question-never-hangs.md),
+  [0027 restore drill](docs/adr/0027-restore-drill.md)
   (all ADRs are in the folder)
 - The original design blueprint is private and is not part of this repository. Where documents refer to
   it, the ADRs record the decisions that matter.

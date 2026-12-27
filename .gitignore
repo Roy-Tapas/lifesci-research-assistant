@@ -8,10 +8,35 @@ data/raw/*
 !data/raw/checksums.json
 data/cache/
 evals/reports/*.html
+# Terraform: state, plans, local variable files (they hold your email and billing account) and the
+# digest records of releases. The lock file .terraform.lock.hcl IS committed.
 terraform.tfstate*
+*.tfstate
+*.tfstate.*
 .terraform/
+*.tfplan
+crash.log
+crash.*.log
+infra/terraform/terraform.tfvars
+infra/terraform/*.auto.tfvars
+infra/terraform/*.auto.tfvars.json
+infra/terraform/releases/
+
+# Database backups and dumps must never be committed (they hold the whole corpus and user data).
+*.dump
+*.pgdump
+*.sql.gz
+*.sql.bz2
+*.backup
+*.bak
+pg_dump*
+db/dumps/
 
 .vscode/
 
 # Retrieval evaluation output (per-run CSVs; regenerate with evals.run_retrieval)
 evals/results/
+
+# Local database backups (pg_dump)
+backups/
+**/backups/

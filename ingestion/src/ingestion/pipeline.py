@@ -28,6 +28,7 @@ from ingestion.fetch import (
 )
 from ingestion.manifest import Document, Manifest
 from ingestion.parse import parse_article
+from ingestion.synonyms import DEFAULT_CSV, load_synonyms, read_synonyms
 
 PIPELINE_VER = "1"  # bump when parsing, chunking or embedding settings change
 CHUNK_VER = "1"
@@ -270,17 +271,41 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST)
     parser.add_argument("--raw-dir", type=Path, default=DEFAULT_OUT_DIR)
+    parser.add_argument(
+        "--no-migrate",
+        action="store_true",
+        help="do not apply migrations (the cloud job: its role has no DDL; the migrate job owns the schema)",
+    )
+    parser.add_argument(
+        "--synonyms-only",
+        action="store_true",
+        help="only load db/seed/synonyms.csv: no papers read, nothing embedded, no paid call",
+    )
     args = parser.parse_args(argv)
+
+    if args.synonyms_only:
+        with psycopg.connect(database_url()) as conn:
+            if not args.no_migrate:
+                migrate(conn, load_migrations())
+            synonyms = load_synonyms(conn, read_synonyms(DEFAULT_CSV))
+        print(f"Synonyms inserted: {synonyms.inserted}, removed: {synonyms.removed}")
+        print(f"Rows in knowledge.synonyms: {synonyms.total}")
+        return 0
 
     manifest = Manifest.model_validate_json(args.manifest.read_bytes())
     with psycopg.connect(database_url()) as conn:
-        migrate(conn, load_migrations())
+        if not args.no_migrate:
+            migrate(conn, load_migrations())
         report = run(manifest, args.raw_dir, conn, ModelEmbedder(Embedder()))
+        # Search expands questions with this table; a fresh ingest fills it too (cheap, idempotent,
+        # allowed for the ingest login: it may write knowledge).
+        synonyms = load_synonyms(conn, read_synonyms(DEFAULT_CSV))
 
     print(f"Documents loaded: {report.documents_loaded}")
     print(f"Passages loaded: {report.passages_loaded}")
     print(f"Skipped (unchanged): {report.skipped}")
     print(f"Embedding calls: {report.embed_calls}")
+    print(f"Rows in knowledge.synonyms: {synonyms.total}")
     print(f"Rejections: {len(report.rejections)}")
     for r in report.rejections:
         print(f"  {r.pmcid} [{r.stage}]: {r.reason}")

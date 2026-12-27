@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Note: for the public deployment, [0019](0019-public-access-without-login.md) replaces the local identity header with a visitor cookie and signed assertion, and defines new limit messages, a limits panel and a footer.
 
 ## Date
 

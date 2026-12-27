@@ -7,9 +7,12 @@ from core.ports import (
     AgentOrchestrator,
     AuditLog,
     EvidenceRepository,
+    LinkRepository,
     QuotaRepository,
+    RetentionJob,
     RunEventRepository,
     RunRepository,
+    RunSweeper,
     Screener,
     SessionRepository,
     UserRepository,
@@ -22,6 +25,7 @@ from api.settings import Settings
 class Deps:
     settings: Settings
     users: UserRepository
+    links: LinkRepository
     sessions: SessionRepository
     quota: QuotaRepository
     runs: RunRepository
@@ -30,4 +34,6 @@ class Deps:
     audit: AuditLog
     screener: Screener
     orchestrator: AgentOrchestrator
+    sweeper: RunSweeper
+    retention: RetentionJob
     ready: Callable[[], Awaitable[bool]]

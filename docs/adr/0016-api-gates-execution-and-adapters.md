@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted
+Accepted. Note: the local identity (decision 3) and the daily quotas are replaced for the public deployment by [0019](0019-public-access-without-login.md): a signed visitor assertion, two pools, spend caps and refunds.
 
 ## Date
 
