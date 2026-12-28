@@ -1,6 +1,6 @@
 # API: LifeSci Research Intelligence
 
-Design of 15 December 2026. Implemented in `apps/api` in Step 5.4 ([ADR 0016](adr/0016-api-gates-execution-and-adapters.md)) with a local test identity and a stub screener; IAP and Model Armor come in Phase 6.
+Design of 15 December 2026. Implemented in `apps/api` in Step 5.4 ([ADR 0016](adr/0016-api-gates-execution-and-adapters.md)) with a local test identity and a stub screener. *Update 27 December 2026: IAP is not used; visitors are identified by a signed assertion ([ADR 0019](adr/0019-public-access-without-login.md)) and Model Armor is built ([ADR 0020](adr/0020-google-cloud-deployment.md)). Routes added since this design, for example `/v1/allowance`, `/v1/sessions/latest` and `/v1/links/redeem`, are in `apps/api/src/api/app.py`; this page was not rewritten to include them.*
 
 Models are defined in [`core.contracts`](../packages/core/src/core/contracts.py). Gates G1 to G7 are defined in the [sequence diagrams](architecture/sequences.md#mandatory-gates).
 

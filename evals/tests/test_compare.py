@@ -577,3 +577,72 @@ def test_raw_payload_has_a_summary_for_each_variant_present() -> None:
         RunRecord.model_validate(r) for r in json.loads(json.dumps(payload))["records"]
     ]
     assert back == THREE_WAY
+
+
+# --- the quote-first variant, the question filter and the agent-container check -----------------
+
+
+def test_quote_first_is_a_known_variant_with_a_label_and_a_cost_estimate() -> None:
+    assert "quote_first" in compare.VARIANTS
+    assert compare.VARIANT_LABELS["quote_first"] == "Baseline (quote-first, one retry)"
+    assert compare.ESTIMATED_COST_USD["quote_first"] > 0
+    assert compare.QUOTE_FIRST_VARIANTS == (("baseline", "quote_first"),)
+    assert compare.AGENT_VARIANTS == (("agentic", "agentic"),)
+
+
+def test_the_ten_questions_of_step_5_7_are_unchanged() -> None:
+    assert len(compare.SELECTION) == 10
+    assert (
+        compare.SELECTION[0] == "outcome-01"
+        and compare.SELECTION[-1] == "adversarial-01"
+    )
+    declined = ("no_answer-02", "no_answer-03", "adversarial-01")
+    assert all(q in compare.SELECTION for q in declined)
+    assert [q.id for q in compare.select_questions(ALL, declined)] == list(declined)
+    assert all(BY_ID[q].should_abstain for q in declined)
+
+
+def test_the_agent_container_must_match_the_variant_before_anything_is_spent() -> None:
+    check = compare.agent_variant_problem
+    assert check(compare.QUOTE_FIRST_VARIANTS, "quote_first") is None
+    assert check(
+        compare.QUOTE_FIRST_VARIANTS, ""
+    ) and "needs AGENT_BASELINE_VARIANT=quote_first" in str(
+        check(compare.QUOTE_FIRST_VARIANTS, "")
+    )
+    assert check(compare.RETRY_VARIANTS, "") is None  # unset means standard
+    assert check(compare.RETRY_VARIANTS, "standard") is None
+    assert "it is quote_first" in str(check(compare.RETRY_VARIANTS, "quote_first"))
+    assert (
+        check(compare.AGENT_VARIANTS, "quote_first") is None
+    )  # agentic mode never reads it
+    assert check(compare.DEFAULT_VARIANTS, "quote_first") is not None
+
+
+def test_a_quote_first_record_is_summarised_and_reported_next_to_the_others() -> None:
+    def rec(variant: compare.Variant, qid: str = "outcome-01") -> RunRecord:
+        return RunRecord(
+            question_id=qid, category="outcome", mode="baseline", variant=variant,
+            should_abstain=False, expected_pmcids=["PMC1"], outcome="succeeded",
+            expected_cited=True, correct=True, est_cost_usd=Decimal("0.05"), latency_s=8.0,
+        )  # fmt: skip
+
+    records = [rec("baseline_retry"), rec("quote_first")]
+    assert compare.variants_present(records) == ["baseline_retry", "quote_first"]
+    summary = compare.summarise(records, "quote_first")
+    assert summary.runs == 1 and summary.correct == 1
+    report = compare.render_report(records, None, ["x.json"], "c", "now")
+    assert "Baseline (quote-first, one retry)" in report
+
+
+def test_local_headers_default_matches_the_old_constant() -> None:
+    assert compare.local_headers() == {
+        "X-Local-User-Sub": "compare-modes",
+        "X-Local-User-Email": "compare-modes@local.invalid",
+    }
+
+
+def test_local_headers_for_another_user_and_a_bad_name() -> None:
+    assert compare.local_headers("fresh-a")["X-Local-User-Sub"] == "fresh-a"
+    with pytest.raises(ValueError):
+        compare.local_headers("Bad Name")

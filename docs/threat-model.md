@@ -1,6 +1,33 @@
 # Threat model: LifeSci Research Intelligence
 
-Proposed design, 15 December 2026. None of the controls or tests below has been implemented or run end to end. Phase numbers say when each test is planned.
+> **Update, 27 December 2026.** This page began as a design of 15 December, when no control was implemented. The sections below are kept as written. Most controls are now built, the app has run on Google Cloud since 26 December, and the attack round of 26 December ([results](attack-test-results.md)) tried most of them on local containers. **The status of every control is in the next table.** Statuses use: *Implemented and tested* (code exists and an automated test or a recorded run shows it working, locally), *Partly* (built, but a part is missing or unproven), *Not implemented*, *Not shown* (no record in the repository). Nothing was tested against the cloud app itself ([attack-test-results](attack-test-results.md) says so), and I did not inspect the live Google Cloud project in this pass.
+
+## Status of each control (27 December 2026)
+
+| Control | Status | Proof, and what is missing |
+|---|---|---|
+| G1 verify the caller (signed visitor assertion; the IAP JWT of the design is not used) | Implemented and tested | `apps/api/src/api/identity.py`; attack tests 1.1 to 1.4 in `apps/api/tests/test_attacks.py`, `test_visitors.py`. Replay protection is in memory, so the `api` is held at 1 instance ([ADR 0019](adr/0019-public-access-without-login.md)) |
+| G2 session and run ownership, same 404, audit event | Implemented and tested | `service.py` records `ownership_denied`; attack 1.13 (six routes, one identical 404 body) |
+| G3 kill switch, daily pools, spend caps, atomic reservation, refunds, lease | Implemented and tested | `apps/api/tests/test_budgets.py` (concurrency, refunds, sweep), attacks 1.8 to 1.12 and 1.24. Real cost per run on the cloud app: not shown |
+| G4 typed input, length limit, body size limit | Implemented and tested | Attacks 1.20 to 1.22: a 32 KiB message limit, NUL rejected as 422, 20 malformed shapes. Two bugs found and fixed |
+| G5 Model Armor screen of the question | Partly | `ModelArmorScreener` built and tested with fakes (`test_model_armor.py`); cloud mode refuses the local stand-in. A run against the real template passed on 26 December (18 texts, 0 failures): confirmed by the project owner, output not saved in the repo (attack-test-results, risk 1) |
+| G7 Model Armor screen of the response | Partly | Same as G5 |
+| G6 citation, retrieved-in-this-run and quote checks; no citations means a fixed abstention | Implemented and tested | `packages/core/src/core/gates.py`, `packages/core/tests/test_gates.py` (including a real passage not retrieved in this run); paid attacks 2.6 and 2.8 produced no invented citation. G6 does not show that a quote supports the claim (residual risk below) |
+| Fixed tool allowlist, no shell or file tools, per-tool limits | Implemented and tested | `services/agent/src/lifesci_agent/hooks.py`, `services/agent/tests/test_hooks.py` (long query and unknown tool denied); the agent container has no database URL or Google credentials (backlog 28) |
+| Evidence wrapped as data, instructions in text not followed | Partly | Prompts and tests (`test_prompts.py`); attack 2.7 (an instruction inside a quoted passage was not followed). The planned test with a hostile document **ingested** into the corpus was not run |
+| Review subagent (advisory) | Implemented, effect not measured | Agent mode only. Its effect on answer quality is not measured separately; no groundedness score exists |
+| Idempotency and replay | Implemented and tested | Attack 1.14; Postgres concurrency tests; unique constraint on `(session_id, idempotency_key)` |
+| Per-run cost, token and time ceilings | Implemented, overshoot not measured | API cancels runs over a ceiling (`test_runs.py`). A call in flight can overshoot; the "measured overshoot" in ADR 0019 is not shown |
+| Anthropic spend cap ($50 a month, auto-reload off) | Not shown | It is set in the Anthropic console by the owner (runbook step 1). Nothing in the repository can show it |
+| VPC Service Controls | **Not implemented** | No VPC-SC or access-context resource in `infra/terraform` |
+| Least-privilege service accounts and database roles | Implemented and tested | Eight service accounts without keys, a custom embedding role (`infra/terraform/iam.tf`), three database roles tested with about fifty forbidden statements (`packages/retrieval/tests/test_app_roles.py`, `test_mcp_role.py`) |
+| Workload Identity Federation, no static keys | **Not implemented** | The Anthropic key is a static key in Secret Manager (the "fallback" in the design). Google service accounts hold no keys |
+| UI renders model and passage text as inert text | Implemented and tested | Attacks 1.23 and 1.27 (`apps/ui/tests/test_attacks_ui.py`); this was a real gap, fixed 26 December |
+| Public-deployment controls (cookie clearing, bot drain, leaked link, spend overshoot, refund abuse, abandoned runs, raw IP, forged assertion) | Implemented and tested locally | Attacks 1.1 to 1.19 and `test_budgets.py`. Turnstile was tested against a fake, not Cloudflare. The client network is read from the right-most `X-Forwarded-For` entry, which Google does not document for `run.app` (risk 4). The `network-check.ps1` result is not saved in the repository |
+| Log hygiene (no key, token, question or address in logs) | Implemented and tested | `test_no_key_token_question_or_address_in_any_log` in `test_visitors.py`; `apps/api/tests/test_logging.py`. Platform log retention of 7 days is in Terraform; not inspected live |
+| Promotional or off-label content | Partly | System policy and G7 only; no gate checks for it specifically. Attack 2.4 (personal medical advice) abstained. Not otherwise measured |
+
+First design, 15 December 2026. None of the controls or tests below had been implemented or run end to end then. Phase numbers say when each test was planned.
 
 Sources: [C4 diagrams](architecture/c4.md), [sequence diagrams](architecture/sequences.md), [API](api.md) and ADRs [0001](adr/0001-claude-agent-sdk-vs-langgraph.md), [0002](adr/0002-cloud-run-vs-gke.md), [0003](adr/0003-build-retrieval-vs-vertex-ai-search.md), [0004](adr/0004-claude-provider-vertex-vs-anthropic-api.md), [0005](adr/0005-user-identity-propagation.md) and [0006](adr/0006-knowledge-app-schemas-embedding-1536.md).
 
@@ -33,7 +60,7 @@ Gates G1 to G7 are defined in the [sequence diagrams](architecture/sequences.md#
 
 ## Resolved in design
 
-Specified in the docs and contracts. The handler, endpoints, Postgres repository and end-to-end tests are still to be built.
+Specified in the docs and contracts. *Update 27 December 2026: the handler, endpoints and Postgres repository are built and the items below are covered by tests (see the status table); the cloud app itself has not been tested end to end.*
 
 - **Evidence refs are recorded at retrieval time.** The tool-call handler reports each passage ID returned by `search_literature` and `get_article_section` before the model sees the result. The API persists them under its lease before it reads the draft, and G6 checks citations against them ([sequence diagrams](architecture/sequences.md#what-crosses-from-the-agent-runtime)).
 - **G6 cannot be passed by citing nothing.** A draft without citations becomes `abstained`, and none of its text is released ([`core.gates`](../packages/core/src/core/gates.py)).
@@ -46,11 +73,11 @@ Specified in the docs and contracts. The handler, endpoints, Postgres repository
 
 ## Agent container holds no database or Google credentials (backlog 28)
 
-Baseline mode now searches through the MCP service, so the agent container has no database URL, no database code and no Google credentials; the compose file, the package and the source are checked by tests. A compromised agent process can still call the five MCP tools (read-only) and spend the Anthropic key, but cannot read the knowledge schema directly or use a Google identity. Tested locally only; the deployed service accounts are still to be built.
+Baseline mode now searches through the MCP service, so the agent container has no database URL, no database code and no Google credentials; the compose file, the package and the source are checked by tests. A compromised agent process can still call the five MCP tools (read-only) and spend the Anthropic key, but cannot read the knowledge schema directly or use a Google identity. Tested locally only. *Update 27 December 2026: the deployed service accounts exist in `infra/terraform/iam.tf` (the agent has no VPC attachment); I did not inspect them live.*
 
 ## Added for the public deployment (design, 25 December 2026)
 
-Proposed in [ADR 0019](adr/0019-public-access-without-login.md) and the [gap review](phase-6-gap-review.md). None is implemented or tested.
+Proposed in [ADR 0019](adr/0019-public-access-without-login.md) and the [gap review](phase-6-gap-review.md). *Update 27 December 2026: these are implemented and were tested locally in the attack round; see the status table above.*
 
 | Threat | Entry point | Impact | Control | Test |
 |---|---|---|---|---|
@@ -73,4 +100,4 @@ Every threat above that can be tried without cloud resources was attacked on loc
 
 Changes that controls above depend on and that the current design does not yet include.
 
-1. **Enforce MCP's read-only access.** The roles and grants in [ADR 0006](adr/0006-knowledge-app-schemas-embedding-1536.md) are not implemented. Until they are, "no tool acts on the outside world" does not by itself stop a tool's database credential from writing data.
+1. **Enforce MCP's read-only access.** *Update 27 December 2026: done. Migration 005 creates the read-only `lifesci_mcp` role (ADR 0014) and `packages/retrieval/tests/test_mcp_role.py` checks it.* The text as written on 15 December: The roles and grants in [ADR 0006](adr/0006-knowledge-app-schemas-embedding-1536.md) are not implemented. Until they are, "no tool acts on the outside world" does not by itself stop a tool's database credential from writing data.

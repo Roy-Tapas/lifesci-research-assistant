@@ -1,0 +1,15 @@
+# EVALUATION ONLY, on a developer's computer. Never used for the cloud deployment.
+#
+# Turns the agent service's baseline mode into the quote-first variant (the model extracts exact
+# quotes first, then writes the answer from them only). The API, the UI and the database are not
+# touched, and the cloud has no way to select it: the agent refuses AGENT_BASELINE_VARIANT=quote_first
+# when it runs on Cloud Run, and neither compose.yaml nor Terraform sets it.
+#
+#   docker compose -f compose.yaml -f compose.eval.yaml up -d agent      # quote-first baseline
+#   docker compose up -d agent                                           # back to the standard baseline
+#
+# `docker compose up -d agent` without this file recreates the agent without the variable.
+services:
+  agent:
+    environment:
+      AGENT_BASELINE_VARIANT: quote_first

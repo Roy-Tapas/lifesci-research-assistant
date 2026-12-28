@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from lifesci-agent!")
+"""Agent runtime: baseline and agentic answer modes."""

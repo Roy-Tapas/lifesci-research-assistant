@@ -1,8 +1,39 @@
 # Product brief: LifeSci Research Intelligence
 
-Draft, 14 December 2026. Based on the design blueprint (private). Where this brief and the design blueprint (private) differ on how Claude is called, this brief applies.
+Draft of 14 December 2026, updated 27 December 2026. Based on the design blueprint (private). Where this brief and the design blueprint (private) differ on how Claude is called, this brief applies.
 
-Status: proposed design. Nothing has been deployed or measured.
+> **Update, 27 December 2026.** This brief began as a design on 14 December. The product is now built and has been public on Google Cloud since 26 December 2026, about 7:16 PM Central (confirmed by the project owner, output not saved in the repo; I did not inspect the live project when writing this). Also confirmed by the project owner, output not saved in the repo: the live Model Armor check passed on 26 December (18 texts, 0 failures), the smoke test passed, and the cloud papers matched the local ones (50 papers, 794 passages, same fingerprint). Golden retrieval was not run on Cloud SQL. The original text below is kept. What changed and what was measured is in the next two sections; the per-criterion status is in [acceptance-criteria](acceptance-criteria.md).
+
+## Current status (27 December 2026)
+
+| Brief says | Now |
+|---|---|
+| "Access is by invitation only. The application is never public." | **Superseded.** The demo is public without a login, with per-visitor, per-network and daily limits, a Turnstile check and recruiter links ([ADR 0019](adr/0019-public-access-without-login.md)) |
+| IAP behind a load balancer with Cloud Armor, CMEK, VPC Service Controls | **Not built.** None of them is in `infra/terraform` ([architecture as it runs](architecture/c4.md#3-as-it-runs-today-27-december-2026)) |
+| 10 questions per user per day, 100 overall | **Changed:** 5 per visitor, 10 per network, 25 public and $5 a day in total; recruiter links 10 each, 30 and $5 ([user guide](guide/README.md)) |
+| Claude via the Anthropic API | **As designed.** `inference_geo="us"` is **not set** in the code (no `.py` file mentions it), so US-only inference is not requested; [ADR 0004](adr/0004-claude-provider-vertex-vs-anthropic-api.md) records that it is supported. The API key is a static secret in Secret Manager; workload identity federation is not used |
+| First release: baseline RAG, agentic runs, source viewer, "insufficient evidence" answers | Built. Visitors use the agent mode; the baseline modes are for local evaluation. DailyMed and ClinicalTrials.gov are not built |
+| Corpus of 50 papers, then 200 | 50 papers, 794 passages. Not grown |
+| Anthropic spend limit $50 a month, auto-reload off | A decision of 14 December; whether it is set is not shown in the repository |
+| Reviewer access by IAP | Replaced by ADR 0019. ADR for the Anthropic API: [ADR 0004](adr/0004-claude-provider-vertex-vs-anthropic-api.md) exists |
+
+## Measured values (local Docker stack unless stated)
+
+| Target in this brief | Measured | Verdict |
+|---|---|---|
+| Recall@10 at least 85% | 0.794 hybrid (the default), 0.838 dense or hybrid plus rerank; 34 scored questions ([retrieval-v1](results/retrieval-v1.md)) | Not met |
+| Citation IDs that resolve: 100% | Enforced by gate G6 in code and tests; every released answer in the runs passed it | Met in code ([acceptance](acceptance-criteria.md)) |
+| Groundedness at least 90% | Not measured | Not measured |
+| Evaluation set of 30 to 50 human-reviewed questions | 40 questions; no record of human review | Partly met |
+| Standard runs under 30 s, 95% of them | Baseline p95 25.7 s (30 questions) and 34.2 s (10 questions); **agent p50 42.7 s and p95 106.8 s**; not measured on the deployed app | Not met for the agent, which visitors use |
+| Availability 99.5%; runs that do not fail 98% | Not measured. In the local runs 9 of 30 agent runs failed once during a network outage, and 5 baseline runs failed on DNS | Not measured |
+| Baseline cost: average under $0.10, none over $0.20 | Average $0.049, highest $0.078 (29 runs) | Met |
+| Agent cost: average under $0.50, none over $1.00 | Average $0.165, highest $0.333 (30 runs) | Met |
+| No unauthorised tool use or cross-session leakage | None found in the attack round of 26 December ([attack-test-results](attack-test-results.md)); not tried on the cloud app | Partly met |
+
+Answer quality on 30 questions the system had not been tuned on ([fresh-questions-v1](results/fresh-questions-v1.md), 27 and 28 December): of 27 answerable questions the standard baseline answered 12 with an expected paper cited (14 blocked by the citation checks), the quote-first evaluation variant 19 and the agent 25; of 3 questions that should be declined, 2, 3 and 3 were declined. The agent costs about four times quote-first per question and is about four times slower. These are single runs on one day; "correct" means an expected paper was cited and the citation checks passed, not that every claim was checked.
+
+First version, 14 December 2026: nothing had been deployed or measured.
 
 ## Problem
 

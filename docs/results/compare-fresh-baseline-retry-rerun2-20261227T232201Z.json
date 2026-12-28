@@ -1,0 +1,62 @@
+{
+  "generated": "2026-12-27 23:22 UTC",
+  "stopped": null,
+  "selection": [
+    "evidence_gap-05"
+  ],
+  "summary": {
+    "baseline_retry": {
+      "variant": "baseline_retry",
+      "runs": 1,
+      "correct": 0,
+      "accuracy": 0.0,
+      "outcomes": {
+        "succeeded": 0,
+        "abstained": 0,
+        "blocked": 0,
+        "failed": 1
+      },
+      "answerable": 1,
+      "answered_correctly": 0,
+      "abstain_questions": 0,
+      "correct_abstentions": 0,
+      "blocked_on_abstain_questions": 0,
+      "false_abstentions": 0,
+      "total_cost_usd": "0.000000",
+      "cost_per_run_usd": "0.000000",
+      "cost_per_correct_usd": null,
+      "latency_p50_s": 4.419,
+      "latency_p95_s": 4.419,
+      "mean_turns": 0.0,
+      "mean_tool_calls": 0.0
+    }
+  },
+  "records": [
+    {
+      "question_id": "evidence_gap-05",
+      "category": "evidence_gap",
+      "mode": "baseline",
+      "variant": "baseline_retry",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC4705511"
+      ],
+      "run_id": "b49e1c1d-dbde-4e7b-a310-405d614e8f45",
+      "outcome": "failed",
+      "reason": null,
+      "citation_count": 0,
+      "cited_pmcids": [],
+      "expected_cited": false,
+      "expected_cited_all": false,
+      "abstention_correct": null,
+      "correct": false,
+      "tokens": 0,
+      "est_cost_usd": "0.000000",
+      "latency_s": 4.419,
+      "turns": 0,
+      "tool_calls": 0,
+      "answer": null,
+      "g6_reasons": null
+    }
+  ]
+}

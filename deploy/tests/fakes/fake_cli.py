@@ -42,8 +42,20 @@ DEFAULTS = {
     "repo_exists": True,
     "state_missing": False,
     "backups": [
-        {"id": "1798250851636", "type": "AUTOMATED", "status": "SUCCESSFUL", "windowStartTime": "2026-12-26T02:07:31.636+00:00", "endTime": "2026-12-26T02:07:46.602Z"},
-        {"id": "1798254000000", "type": "AUTOMATED", "status": "SUCCESSFUL", "windowStartTime": "2026-12-26T03:00:00.000+00:00", "endTime": "2026-12-26T05:39:35.456Z"},
+        {
+            "id": "1798250851636",
+            "type": "AUTOMATED",
+            "status": "SUCCESSFUL",
+            "windowStartTime": "2026-12-26T02:07:31.636+00:00",
+            "endTime": "2026-12-26T02:07:46.602Z",
+        },
+        {
+            "id": "1798254000000",
+            "type": "AUTOMATED",
+            "status": "SUCCESSFUL",
+            "windowStartTime": "2026-12-26T03:00:00.000+00:00",
+            "endTime": "2026-12-26T05:39:35.456Z",
+        },
     ],
 }
 STAGE1 = ['google_cloud_run_v2_job.ops["migrate"]']
@@ -155,7 +167,11 @@ def drill_gcloud(a: list[str], sc: dict) -> int | None:
             err("ERROR: create failed")
             return 1
         doc = json.loads(json.dumps(REAL_SQL))
-        doc.update(name=a[3], state="RUNNABLE", ipAddresses=[{"ipAddress": "10.40.91.9", "type": "PRIVATE"}])
+        doc.update(
+            name=a[3],
+            state="RUNNABLE",
+            ipAddresses=[{"ipAddress": "10.40.91.9", "type": "PRIVATE"}],
+        )
         if sc.get("drill_fail") == "public_ip":
             doc["ipAddresses"].append({"ipAddress": "34.1.2.3", "type": "PRIMARY"})
         drill["instances"][a[3]] = doc
@@ -169,13 +185,18 @@ def drill_gcloud(a: list[str], sc: dict) -> int | None:
         out("Restored.")
         return 0
     if a[:3] == ["sql", "instances", "delete"]:
-        if a[3] == "lifesci-pg":  # the fake refuses it as the real cloud's lock would not
+        if (
+            a[3] == "lifesci-pg"
+        ):  # the fake refuses it as the real cloud's lock would not
             err("fake gcloud: deleting the real database")
             return 9
         drill["instances"].pop(a[3], None)
         save_state(st)
         return 0
     if a[:3] == ["run", "jobs", "deploy"]:
+        if a[3] == "lifesci-netcheck" and sc.get("netcheck_fail") == "deploy":
+            err("ERROR: could not create the job")
+            return 1
         if a[3] not in drill["jobs"]:
             drill["jobs"].append(a[3])
         save_state(st)
@@ -186,6 +207,9 @@ def drill_gcloud(a: list[str], sc: dict) -> int | None:
         if a[3] in drill["jobs"]:
             drill["jobs"].remove(a[3])
         save_state(st)
+        return 0
+    if a[:4] == ["run", "jobs", "executions", "list"] and "lifesci-netcheck" in a:
+        out("lifesci-netcheck-xk4fz")
         return 0
     if a[:4] == ["run", "jobs", "executions", "list"]:
         # an older run, then the newest, listed oldest first (gcloud's own order is not relied on)
@@ -198,7 +222,22 @@ def drill_gcloud(a: list[str], sc: dict) -> int | None:
         flt = a[2]
         if sc.get("no_logs"):
             return 0
-        if 'job_name="lifesci-drill-compare"' not in flt or 'execution_name"="lifesci-drill-compare-abc12"' not in flt:
+        if 'job_name="lifesci-netcheck"' in flt:
+            if 'execution_name"="lifesci-netcheck-xk4fz"' not in flt:
+                return 0
+            # the job's own lines, mixed with log noise that must never be shown
+            out("Container called exit(0).")
+            for text in sc.get(
+                "netcheck_lines",
+                ["NETCHECK net 3f9a1c 1", "NETCHECK net b07e22 1", "NETCHECK rows 2"],
+            ):
+                out(text)
+            out("NETCHECK done")
+            return 0
+        if (
+            'job_name="lifesci-drill-compare"' not in flt
+            or 'execution_name"="lifesci-drill-compare-abc12"' not in flt
+        ):
             return 0
         for text in report_lines(sc):
             out(text)

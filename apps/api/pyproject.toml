@@ -1,7 +1,7 @@
 [project]
 name = "api"
 version = "0.1.0"
-description = "Add your description here"
+description = "FastAPI service: visitor identity, limits, screening, run execution and citation validation (gates G1 to G7)."
 readme = "README.md"
 authors = [
     { name = "Tapas Roy", email = "82912115+Roy-Tapas@users.noreply.github.com" }

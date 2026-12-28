@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from evals!")
+"""Golden set, retrieval metrics and mode comparison for LifeSci Research Intelligence."""

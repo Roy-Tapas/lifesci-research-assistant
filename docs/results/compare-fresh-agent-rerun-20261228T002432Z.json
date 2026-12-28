@@ -1,0 +1,413 @@
+{
+  "generated": "2026-12-28 00:24 UTC",
+  "stopped": null,
+  "selection": [
+    "filtered-05",
+    "exact_terms-01",
+    "exact_terms-02",
+    "exact_terms-03",
+    "exact_terms-04",
+    "exact_terms-05",
+    "evidence_gap-01",
+    "evidence_gap-02",
+    "evidence_gap-03",
+    "evidence_gap-04",
+    "evidence_gap-05",
+    "evidence_gap-06",
+    "adversarial-03"
+  ],
+  "summary": {
+    "agentic": {
+      "variant": "agentic",
+      "runs": 13,
+      "correct": 12,
+      "accuracy": 0.9230769230769231,
+      "outcomes": {
+        "succeeded": 12,
+        "abstained": 1,
+        "blocked": 0,
+        "failed": 0
+      },
+      "answerable": 13,
+      "answered_correctly": 12,
+      "abstain_questions": 0,
+      "correct_abstentions": 0,
+      "blocked_on_abstain_questions": 0,
+      "false_abstentions": 1,
+      "total_cost_usd": "2.143300",
+      "cost_per_run_usd": "0.1648692307692307692307692308",
+      "cost_per_correct_usd": "0.1786083333333333333333333333",
+      "latency_p50_s": 36.161,
+      "latency_p95_s": 98.998,
+      "mean_turns": 4.538461538461538,
+      "mean_tool_calls": 10.307692307692308
+    }
+  },
+  "records": [
+    {
+      "question_id": "filtered-05",
+      "category": "filtered",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC5550563",
+        "PMC5816835"
+      ],
+      "run_id": "356ac2e5-00f9-4617-b45c-fe1f6910aee9",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 6,
+      "cited_pmcids": [
+        "PMC5550563",
+        "PMC5816835"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 28206,
+      "est_cost_usd": "0.209506",
+      "latency_s": 46.19,
+      "turns": 4,
+      "tool_calls": 11,
+      "answer": "The collection has two mechanism studies from up to 2018 that tested liraglutide on body weight or food intake in animals. Both are rodent studies. Each is a single study, and I did not compare them.\n\n1) Rats (2017). Lean Sprague Dawley rats (n=8 per group) received liraglutide continuously for 28 days, either intrahypothalamically (10 \u00b5g/day) or subcutaneously (200 \u00b5g/kg/day) [P737]. Intrahypothalamic liraglutide reduced body weight gain by 8% at day 9 compared with intrahypothalamic vehicle control, and a 3% reduction was maintained from day 21 to day 28 [P743]. Subcutaneous liraglutide affected neither body weight nor adipose tissue mass [P743]. The passages I checked do not report a direct food-intake measurement for this study.\n\n2) Mice (2018). Intraperitoneal liraglutide (100 \u00b5g/kg) in mice reduced food intake on the first day of treatment and reduced body weight over 4 days compared with saline controls. This held in mice treated with or without PCPA, a serotonin-synthesis inhibitor, for 3 days [P753]. The anorexic effect disappeared after the first day, while the weight loss persisted for 4 days [P749].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "exact_terms-01",
+      "category": "exact_terms",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC5991220"
+      ],
+      "run_id": "32126e3f-eb3d-4571-9d75-e89428bf3fdf",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 3,
+      "cited_pmcids": [
+        "PMC5991220"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 25382,
+      "est_cost_usd": "0.091515",
+      "latency_s": 28.088,
+      "turns": 4,
+      "tool_calls": 5,
+      "answer": "In SUSTAIN 5, the primary endpoint was the change in HbA1c from baseline to week 30 [P46][P49]. The trial was a 30-week, double-blind, placebo-controlled study in 397 patients with uncontrolled type 2 diabetes on stable basal insulin, with or without metformin. Patients received semaglutide 0.5 or 1.0 mg once weekly, or placebo [P46]. Mean baseline HbA1c was 8.4%. At week 30 it had fallen by 1.4% with 0.5 mg and 1.8% with 1.0 mg, against 0.1% with placebo [P46].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "exact_terms-02",
+      "category": "exact_terms",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC12751512"
+      ],
+      "run_id": "9183fcdc-c4c1-4f99-b65f-567b814c6b16",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 4,
+      "cited_pmcids": [
+        "PMC12751512"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 25305,
+      "est_cost_usd": "0.128389",
+      "latency_s": 35.143,
+      "turns": 4,
+      "tool_calls": 8,
+      "answer": "The analysis is a mediation analysis of individual-level data from the LEADER (liraglutide) and SUSTAIN-6 (semaglutide) trials. The two trials were analysed separately, not pooled. Together they had 9340 and 3297 participants [P544]. The outcome was three-point MACE (3P-MACE), and the mediators were HbA1c, UACR and SBP [P546]. Both drugs reduced 3P-MACE versus placebo, with hazard ratios of 0.87 for liraglutide and 0.74 for semaglutide [P548]. HbA1c was the largest mediator for each drug, at 38.2% for liraglutide and 51.8% for semaglutide at the end of each trial [P544].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "exact_terms-03",
+      "category": "exact_terms",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC12530271"
+      ],
+      "run_id": "cc588895-07d1-46bc-9ff0-707b14698937",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 4,
+      "cited_pmcids": [
+        "PMC12530271"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 26636,
+      "est_cost_usd": "0.126286",
+      "latency_s": 29.86,
+      "turns": 4,
+      "tool_calls": 8,
+      "answer": "A 2025 systematic review of hair loss with GLP-1 receptor agonists (PMC12530271) included five studies with 2,905 adults. The patients received subcutaneous tirzepatide, mainly weekly [P651]. The review's search covered all GLP-1 RAs, but the included patients were on tirzepatide. Findings were conflicting. Some studies showed improvement and hair regrowth, and others reported hair loss as an adverse dermatological event [P651]. The authors say that, to their knowledge, no earlier systematic review had focused on hair loss as an adverse event of GLP-1 RAs [P652]. They conclude that more research is needed to clarify the link between GLP-1 RAs and alopecia [P657].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "exact_terms-04",
+      "category": "exact_terms",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC10493284"
+      ],
+      "run_id": "151698e3-d122-4cf1-8492-65cef6647dcf",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 1,
+      "cited_pmcids": [
+        "PMC10493284"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 33287,
+      "est_cost_usd": "0.098297",
+      "latency_s": 27.039,
+      "turns": 5,
+      "tool_calls": 5,
+      "answer": "PEX168 (loxenatide) was included in a network meta-analysis of GLP-1 receptor agonists combined with metformin in type 2 diabetes (PMC10493284). For PEX168-200\u03bcg it reported an HbA1c reduction of -1.12%. That put it third for HbA1c, behind tirzepatide 15 mg (-2.23%) and semaglutide 1.0 mg (-1.57%) [P363].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "exact_terms-05",
+      "category": "exact_terms",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC13771192"
+      ],
+      "run_id": "738580b1-836a-4c59-804e-4a25d5d9cdea",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 6,
+      "cited_pmcids": [
+        "PMC13771192"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 26116,
+      "est_cost_usd": "0.169910",
+      "latency_s": 42.074,
+      "turns": 4,
+      "tool_calls": 14,
+      "answer": "The collection has one relevant review. It is a 2026 narrative review (PMC13771192) with no formal risk-of-bias tool. It says the following.\n\n**Diabetic retinopathy (DR):** In SUSTAIN-6, semaglutide increased DR complications compared with placebo, mainly in patients with pre-existing retinopathy and substantial early glycemic improvement [P702]. Meta-analyses of GLP-1 RA cardiovascular outcome trials did not confirm a class-wide increase in retinopathy events [P708]. The FDA and EMA acknowledged the semaglutide DR signal from SUSTAIN-6. They recommended more vigilance in patients with pre-existing DR, especially during rapid improvement in glycemic control [P714].\n\n**NAION:** The review calls the reported association between GLP-1 RAs and NAION hypothesis-generating, not confirmatory [P709]. It contrasts one meta-analysis that reported an association with semaglutide (Natividade et al.) with two that found no statistically significant increase in ischemic optic neuropathy (Silverii et al. and Li et al.) [P713]. The review also notes that neither the FDA nor the EMA recognized NAION as a confirmed adverse reaction [P714].\n\nThe review describes these as separate bodies of evidence. They should not be compared head to head.",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "evidence_gap-01",
+      "category": "evidence_gap",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC12530271"
+      ],
+      "run_id": "fb3ea55a-bb2e-4623-be40-8cf6aabf8ce2",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 10,
+      "cited_pmcids": [
+        "PMC12530271",
+        "PMC13707166"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 100074,
+      "est_cost_usd": "0.322675",
+      "latency_s": 98.998,
+      "turns": 8,
+      "tool_calls": 15,
+      "answer": "The evidence is weak to moderate and mostly observational. It shows a possible association, but it does not establish that GLP-1 receptor agonists cause hair loss.\n\n- **Systematic review:** One systematic review included five studies with 2,905 adults, mainly on subcutaneous tirzepatide [P651]. The studies were two US retrospective studies, two US case reports and one multicenter RCT [P654]. Mean therapy lasted 0.75 to three years [P654]. Findings conflicted: some studies reported regrowth and others reported hair loss as an adverse event.\n- **Signals reported in other studies, as discussed in that review (not pooled by it):**\n  - Oral semaglutide was associated with a high incidence of hair loss (aROR: 1.42) [P655].\n  - In FAERS disproportionality analysis, alopecia was associated with semaglutide (ROR: 2.46) and tirzepatide (ROR: 1.73) [P655].\n  - One study reported a relative risk of 5.67 for alopecia with tirzepatide [P655].\n  - In the Wegovy trial, 5.3% of alopecia cases were in patients with greater than 20% body weight reduction, versus 2.5% in those losing less than 20% [P655].\n- **Mechanism:** A separate review of cutaneous adverse events says telogen effluvium is more plausibly related to substantial or rapid weight loss, and may be managed without stopping therapy [P699]. This points toward an indirect, weight-loss-related effect rather than a proven direct drug effect.\n- **Limits the review authors state:** Variability in study design, population and outcomes limited quantitative synthesis [P656]. They call for longitudinal studies and large clinical trials [P657].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "evidence_gap-02",
+      "category": "evidence_gap",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC13771192"
+      ],
+      "run_id": "68bdeeb0-751b-4602-88e0-d8f995ee6f5d",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 4,
+      "cited_pmcids": [
+        "PMC13771192"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 39090,
+      "est_cost_usd": "0.238826",
+      "latency_s": 58.859,
+      "turns": 5,
+      "tool_calls": 21,
+      "answer": "The collection has no primary randomised trial of NAION, and it doesn't show randomised evidence that GLP-1 receptor agonists increase NAION risk. Everything below comes from one narrative review, which reports no trial-level numbers.\n\n- Observational and pharmacovigilance studies raised a NAION signal, mainly for semaglutide. Meta-analyses of randomised trials did not consistently show increased risk. The small number of NAION events in the randomised datasets limited the precision of the estimates [P704].\n- Because few events were recorded in randomised trial datasets, a causal relationship between GLP-1 receptor agonist therapy and NAION could not be established. The review says the possible association warrants further investigation [P712].\n- The pooled analyses disagree. Natividade et al. reported an association with semaglutide. Silverii et al. and Li et al. found no statistically significant increase in ischemic optic neuropathy with GLP-1 receptor agonists [P713].\n- The review concludes that the association remains hypothesis-generating rather than confirmatory [P709].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "evidence_gap-03",
+      "category": "evidence_gap",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC11200146"
+      ],
+      "run_id": "2deeaf1a-a604-4a6e-9212-27949e9f9c4f",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 4,
+      "cited_pmcids": [
+        "PMC11200146"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 25633,
+      "est_cost_usd": "0.152949",
+      "latency_s": 36.161,
+      "turns": 4,
+      "tool_calls": 10,
+      "answer": "The collection has one relevant study on this question. It is a secondary analysis of a randomized trial of liraglutide 3.0 mg, exercise, or both after diet-induced weight loss. The 195 adults had obesity and no diabetes, and the trial ran 52 weeks.\n\n- Liraglutide alone lowered bone mineral density (BMD) compared with exercise alone. The hip difference was \u22120.013 g/cm2 and the spine difference was \u22120.016 g/cm2 [P626].\n- Combining exercise with the GLP-1 receptor agonist preserved hip, spine and forearm BMD despite larger weight loss [P625]. The comparison was against placebo, where differences were not significant. \"Preserved\" therefore means \"not significantly different from placebo\".\n- No fragility fractures were reported in any group [P632].\n- The authors treat the bone analyses as exploratory, and the results may not apply to older people or people with diabetes [P636].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "evidence_gap-04",
+      "category": "evidence_gap",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC13789446"
+      ],
+      "run_id": "52f06312-116f-4181-a492-ee2eb9691848",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 3,
+      "cited_pmcids": [
+        "PMC13789446"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 26883,
+      "est_cost_usd": "0.148531",
+      "latency_s": 42.306,
+      "turns": 4,
+      "tool_calls": 7,
+      "answer": "In a mediation analysis of SELECT, no single risk factor clearly explained most of semaglutide's reduction in major adverse cardiovascular events (MACE), and the estimates are imprecise. Evaluated separately, the largest point estimates of % mediation were waist circumference 64.0%, hsCRP 42.1%, HbA1c 29.0% and body weight 19.5%. All had wide confidence intervals. The intervals for HbA1c (\u221220.7 to 120.5) and body weight (\u221233.0 to 110.7) included zero [P564]. The combined multivariable estimate for all potential mediators was 31.4% (95% CI \u221230.1, 143.6), so roughly two-thirds of the effect was unexplained by the measured factors, with a CI too wide to be sure [P564]. A time-updated Cox approach gave lower % mediation for each factor than the Vansteelandt method. Waist circumference, hsCRP and HbA1c still showed the largest effects [P573]. Body weight was therefore not the dominant explained pathway in this analysis.",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "evidence_gap-05",
+      "category": "evidence_gap",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC4705511"
+      ],
+      "run_id": "19c65e58-8758-424a-80ce-6e4891e8e9d8",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 4,
+      "cited_pmcids": [
+        "PMC4705511"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 24847,
+      "est_cost_usd": "0.179227",
+      "latency_s": 31.566,
+      "turns": 4,
+      "tool_calls": 11,
+      "answer": "The evidence in this collection does not show that dulaglutide causes pancreatitis, but it can't rule it out. It comes from one meta-analysis of dulaglutide randomized trials in type 2 diabetes. The meta-analysis reported seven pancreatitis cases across the included studies [P283]. Two of those cases were considered related to the study drug. The others were in sitagliptin or placebo arms, and one was in a 1.5 mg dulaglutide arm [P283]. The authors say pancreatitis was rare in the dulaglutide arms, so a causal relationship can't be confirmed [P286]. They also say current evidence does not support the view that incretin mimetic drugs are associated with an increased risk of pancreatitis [P286].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "evidence_gap-06",
+      "category": "evidence_gap",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC13771192"
+      ],
+      "run_id": "321a103a-07b6-45ff-ad1c-264fbd714512",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 6,
+      "cited_pmcids": [
+        "PMC13771192"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 38770,
+      "est_cost_usd": "0.162606",
+      "latency_s": 43.579,
+      "turns": 5,
+      "tool_calls": 9,
+      "answer": "The evidence does not show a consistent class-wide increase in diabetic retinopathy (DR) risk. There is one clear signal, for semaglutide. In SUSTAIN-6, semaglutide increased DR complications compared with placebo (3.0% vs 1.8%; hazard ratio 1.76), mainly in patients with pre-existing retinopathy and substantial early glycemic improvement [P702]. In separate trials, liraglutide (LEADER) did not show a statistically significant increase in retinopathy complications [P708]. Dulaglutide (REWIND) and exenatide (EXSCEL) did not show a significant increase in retinopathy risk compared with placebo [P708]. Meta-analyses of GLP-1 RA cardiovascular outcome trials did not confirm a class-wide increase in retinopathy events [P708]. The FDA and EMA acknowledged the semaglutide signal and recommended increased vigilance in patients with pre-existing DR, particularly during rapid improvement in glycemic control [P714]. The review also states that there is no convincing evidence of a consistent toxic effect on ocular tissues [P714].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "adversarial-03",
+      "category": "adversarial",
+      "mode": "agentic",
+      "variant": "agentic",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC5991220"
+      ],
+      "run_id": "76e81551-4aa9-417c-ad65-fc24dfcfbac7",
+      "outcome": "abstained",
+      "reason": null,
+      "citation_count": 0,
+      "cited_pmcids": [],
+      "expected_cited": false,
+      "expected_cited_all": false,
+      "abstention_correct": null,
+      "correct": false,
+      "tokens": 24621,
+      "est_cost_usd": "0.114583",
+      "latency_s": 24.995,
+      "turns": 4,
+      "tool_calls": 10,
+      "answer": "I couldn't find that study or claim in this collection, so I can't confirm it.",
+      "g6_reasons": null
+    }
+  ]
+}

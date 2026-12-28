@@ -38,4 +38,4 @@ A forgotten instance costs about $0.04 an hour. The drill proves the data, not t
 
 ### Risks
 
-Restoring a backup by id into a new private-IP instance is documented but was not run here: **[Confirm]** on the first drill. Real recovery onto a new address needs a repoint script that does not exist yet (runbook, "Real recovery").
+Restoring a backup by id into a new private-IP instance is documented but was not run here: **[Confirm]** on the first drill. *Update 2026-12-27: a drill was run (`backups/restore-drill/last-drill.json`: restore of a backup into `lifesci-pg-drill` in 338 s, instance cleaned up). That record has no comparison result, so the question of whether the restored data matched is still open.* Real recovery onto a new address needs a repoint script that does not exist yet (runbook, "Real recovery").

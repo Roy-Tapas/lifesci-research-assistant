@@ -1,6 +1,17 @@
 # Sequence diagrams: LifeSci Research Intelligence
 
-Proposed design, 14 December 2026. Nothing has been built or measured.
+> **Update, 27 December 2026.** These diagrams are the design of 14 December and are kept as written. The app has since been built and has been public on Google Cloud since 26 December ([ADR 0019](../adr/0019-public-access-without-login.md), [ADR 0020](../adr/0020-google-cloud-deployment.md)). Where the built system differs, this is what changed. The diagrams below were not redrawn, and I checked the points below against the code and the ADRs, not the whole file line by line.
+>
+> - **Identity (G1).** The diagrams show an IAP JWT. There is no IAP and no login. The `ui` sends a signed 60-second visitor assertion, and Cloud Run IAM checks the calling service with an ID token. The failure case is an invalid or missing assertion, still 401. Session ownership (G2) is checked for the visitor instead of a user, with the same 404.
+> - **Limits (G3).** The values in the gates table are the built values, kept in `app.controls`. A recruiter-link pool exists beside the public pool.
+> - **Screening (G5, G7).** Built as `ModelArmorScreener` and run in the cloud. A live run against the real template passed on 26 December (18 texts, 0 failures): confirmed by the project owner, output not saved in the repo ([attack-test-results](../attack-test-results.md), risk 1).
+> - **Baseline mode.** Drawn correctly as going through the MCP tool. Two changes: it makes one repair call when G6 would block the draft, and the **rerank step is off** by default ([ADR 0012](../adr/0012-hybrid-rrf-default-rerank-off.md)). The one-call description is therefore "one call, plus one repair call".
+> - **Abstention.** For the agent, the fixed text is chosen by an abstain code the model returns ([ADR 0025](../adr/0025-abstain-codes.md)); the baseline never sets a code. The text is still written by the server.
+> - **Execution.** "Which request the run executes in" is settled in [ADR 0016](../adr/0016-api-gates-execution-and-adapters.md): the `GET /events` request claims and runs the run while the stream is open, with a 120-second deadline and a 150-second lease.
+> - **Not drawn and not as designed.** Claude is called without an `inference_geo` setting (no code sets it), so "inference_geo us" in the diagrams is not what runs. There is no VPC-SC perimeter ("Leaves VPC-SC" has no effect today). The review subagent's effect on answer quality is measured only as part of the agent runs in [baseline-vs-agent-v1](../results/baseline-vs-agent-v1.md).
+> - **Measured.** Nothing in these diagrams is measured here; measurements are in [docs/results](../results).
+
+First design, 14 December 2026. Nothing had been built or measured then.
 
 See the [C4 diagrams](c4.md), [ADR 0001](../adr/0001-claude-agent-sdk-vs-langgraph.md), [ADR 0004](../adr/0004-claude-provider-vertex-vs-anthropic-api.md) and [ADR 0005](../adr/0005-user-identity-propagation.md).
 

@@ -1,7 +1,7 @@
 [project]
 name = "evals"
 version = "0.1.0"
-description = "Add your description here"
+description = "Golden question set, retrieval metrics, judge verdict model and the mode comparison."
 readme = "README.md"
 authors = [
     { name = "Tapas Roy", email = "82912115+Roy-Tapas@users.noreply.github.com" }
@@ -13,9 +13,6 @@ dependencies = [
     "pydantic>=2.14.4",
     "retrieval",
 ]
-
-[project.scripts]
-evals = "evals:main"
 
 [build-system]
 requires = ["uv_build>=0.13.15,<0.14.0"]

@@ -9,7 +9,7 @@ import asyncio
 from collections.abc import AsyncIterator, Callable
 
 from anthropic import Anthropic
-from core.baseline import BaselineFlag
+from core.baseline import BaselineFlag, BaselineStyle
 from core.contracts import DraftResult
 
 from lifesci_agent.agent_settings import load_agent_settings
@@ -20,12 +20,19 @@ from lifesci_agent.runner import ErrorOut, ResultOut, RetrievedOut, RunEvent, Ru
 DraftFn = Callable[[str], BaselineDrafted]
 
 
-def build_draft_fn(search: Search, client: Anthropic | None = None) -> DraftFn:
+def build_draft_fn(
+    search: Search,
+    client: Anthropic | None = None,
+    style: BaselineStyle = BaselineStyle.STANDARD,
+) -> DraftFn:
     """A draft function that retrieves through ``search`` and asks Claude (plus one repair call
-    if G6 would block the draft). Blocking: run it in a thread."""
+    if G6 would block the draft). Blocking: run it in a thread. ``style`` is the evaluation-only
+    quote-first variant when it is not STANDARD."""
 
     def draft(question: str) -> BaselineDrafted:
-        return draft_answer(question, search=search, client=client, repair=True)
+        return draft_answer(
+            question, search=search, client=client, repair=True, style=style
+        )
 
     return draft
 
@@ -34,7 +41,7 @@ def default_draft_fn(question: str) -> BaselineDrafted:
     """Retrieve through the MCP service (the agent has no database or Google credentials)."""
     settings = load_agent_settings()
     search = McpSearch(settings.mcp_url, settings.mcp_token.get_secret_value())
-    return build_draft_fn(search)(question)
+    return build_draft_fn(search, style=settings.baseline_style)(question)
 
 
 def events_from(drafted: BaselineDrafted) -> list[RunEvent]:

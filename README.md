@@ -59,7 +59,7 @@ Public visitors and recruiter links have separate budgets that never borrow from
 
 ### What is not proven
 
-- Model Armor was not part of the attack round (the local stand-in was used). The Turnstile checks were tested against a fake that behaves like Cloudflare, not against Cloudflare.
+- Model Armor was not part of the attack round (the local stand-in was used). A live check of Model Armor with 18 texts passed with 0 failures on 26 December 2026, and the private smoke test passed that day, and the cloud corpus matched the local one (50 papers, 794 passages, same fingerprint). The project owner confirmed these results, but their output was not saved in the repository, so you cannot check them here. The app has been public since 26 December 2026, about 7:16 PM Central (same: confirmed by the project owner, output not saved). The golden retrieval set was not run on Cloud SQL. The Turnstile checks were tested against a fake that behaves like Cloudflare, not against Cloudflare.
 - Replay protection and rate limits live in memory in each instance, which is why the API is held at one instance and the UI's limits would double with two.
 - The network limit relies on the right-most `X-Forwarded-For` entry being the real visitor. Google's documentation does not confirm this for a direct `run.app` address, so the runbook has a check to run after going public. It is a fairness control, not a security boundary: the visitor, daily and spend limits do not depend on it.
 - The corpus is 50 papers, the evaluation numbers below come from local runs, and a cited quote can be real and still not support the claim.
@@ -170,6 +170,17 @@ cite, so it partly measures how well each mode meets that rule, not only answer 
 also answers two no-evidence questions with hedged, tangential citations instead of abstaining
 ([backlog 26](docs/backlog-phase2-review.md)).
 
+**Fresh questions** (the 30 `golden_v1` questions not used above, 27 and 28 December, one run each on the local stack; full tables, the interruption and every difference in [fresh-questions-v1](docs/results/fresh-questions-v1.md)):
+
+| Measure | Baseline (one retry) | Quote-first baseline | Agent |
+|---|---|---|---|
+| Answerable questions answered correctly (of 27) | 12 | 19 | 25 |
+| Declined correctly (of 3) | 2 | 3 | 3 |
+| Cost per run, average | $0.049 | $0.040 | $0.165 |
+| Latency p50 / p95 | 11.9 s / 25.7 s | 9.7 s / 21.1 s | 42.7 s / 106.8 s |
+
+"Correct" means the run succeeded, an expected paper was cited and gate G6 passed. It does not show that every claim or number in the answer is supported, that the best passage was cited, or that the answer is complete. These are single runs on one day, so a difference of one or two questions is within noise. The quote-first baseline is evaluation-only and is not in the live app. Its 7 of 7 on the first 10 questions did not hold on unseen ones.
+
 ## Quick start
 
 Tested end to end on Windows with Docker Desktop, from a clean clone with a fresh database. Linux and
@@ -276,7 +287,8 @@ Notes:
   [sequences](docs/architecture/sequences.md), [API](docs/api.md), [threat model](docs/threat-model.md),
   [acceptance criteria](docs/acceptance-criteria.md)
 - Results: [docs/results](docs/results/): [retrieval](docs/results/retrieval-v1.md),
-  [baseline](docs/results/baseline-v1.md), [baseline vs agent](docs/results/baseline-vs-agent-v1.md) and
+  [baseline](docs/results/baseline-v1.md), [baseline vs agent](docs/results/baseline-vs-agent-v1.md),
+  [quote-first](docs/results/quote-first-v1.md), [fresh questions](docs/results/fresh-questions-v1.md) and
   the raw JSON runs
 - Decisions ([docs/adr](docs/adr/)):
   [0001 Agent SDK vs LangGraph](docs/adr/0001-claude-agent-sdk-vs-langgraph.md),

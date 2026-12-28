@@ -50,7 +50,7 @@ Use `gemini-embedding-001` with `output_dimensionality=1536`. Documents use task
 ## Evidence (fill in later)
 
 - 2026-12-20, one real call from the dev machine in `us-central1`: `embed_query("semaglutide weight loss")` returned a vector of length 1536, so 1536 is accepted. Cosine similarity to a STEP 5 semaglutide passage was 0.7335; to an unrelated passage about a bridge it was 0.4519.
-- Retrieval quality against `golden_v1` is not yet measured.
+- Retrieval quality against `golden_v1` was measured on 2026-12-20 with this model at 1536 dimensions: on 34 scored questions, dense search reached Recall@10 0.838 and hybrid search 0.794 (MRR 0.445 and 0.540). The full tables, with BM25 and the reranker, are in [retrieval-v1](../results/retrieval-v1.md). No other embedding model or dimension was measured, so this shows the model works at this size, not that it beats the alternatives named above. All configurations are below the 85% Recall@10 target of the [acceptance criteria](../acceptance-criteria.md).
 
 ## Revisit when
 

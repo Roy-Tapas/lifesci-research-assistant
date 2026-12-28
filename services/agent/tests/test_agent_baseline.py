@@ -6,7 +6,14 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from core.baseline import SYSTEM_PROMPT, BaselineFlag
+from core.baseline import (
+    QUOTE_FIRST_SCHEMA,
+    QUOTE_FIRST_SYSTEM_PROMPT,
+    SYSTEM_PROMPT,
+    BaselineFlag,
+    BaselineStyle,
+    repair_text_for,
+)
 from core.contracts import RunStatus
 from core.gates import INSUFFICIENT_EVIDENCE_MESSAGE
 from core.tools import Passage
@@ -390,3 +397,132 @@ def test_usage_plus_adds_every_field_and_the_cost() -> None:
         two.cache_write_tokens,
     ) == (2, 4, 6, 8)
     assert two.est_cost_usd == Decimal("1.0") and two.total_tokens == 20
+
+
+# --- the evaluation-only quote-first variant ---------------------------------------------------
+
+
+def quote_first_body(answer: str, quote: str, pid: int = 7) -> dict[str, Any]:
+    return {
+        "quotes": [{"passage_id": pid, "quote": quote}] if quote else [],
+        "answer": answer,
+        "limitations": [],
+    }
+
+
+QF_GOOD = quote_first_body("Weight fell by 14.9% on semaglutide [P7].", GOOD_QUOTE)
+QF_BAD = quote_first_body(f"{SECRET} fell by 14.9% [P7].", "fell by 14.9%")
+
+
+def qf_calls(
+    replies: list[Any], search: Any = None
+) -> tuple[b.BaselineDrafted, SequenceMessages]:
+    client = SimpleNamespace(messages=SequenceMessages(replies))
+    drafted = b.draft_answer(
+        "Q?",
+        client=client,  # type: ignore[arg-type]
+        search=search or (lambda *_a: [passage(7, WEIGHT_TEXT)]),
+        repair=True,
+        style=BaselineStyle.QUOTE_FIRST,
+    )
+    return drafted, client.messages
+
+
+def test_quote_first_sends_its_own_prompt_and_schema_and_keeps_the_same_call_shape() -> (
+    None
+):
+    drafted, messages = qf_calls([reply(QF_GOOD)])
+    (call,) = messages.calls
+    assert call["system"][0]["text"] == QUOTE_FIRST_SYSTEM_PROMPT
+    assert call["system"][0]["cache_control"] == {"type": "ephemeral"}
+    assert call["output_config"]["format"]["schema"] is QUOTE_FIRST_SCHEMA
+    assert call["output_config"]["effort"] == "low"
+    assert call["max_tokens"] == b.MAX_TOKENS and call["model"] == b.DEFAULT_MODEL
+    standard = SimpleNamespace(messages=SequenceMessages([reply(GOOD)]))
+    b.draft_answer(
+        "Q?",
+        client=standard,  # type: ignore[arg-type]
+        search=lambda *_a: [passage(7, WEIGHT_TEXT)],
+    )
+    other = standard.messages.calls[0]
+    assert other["messages"] == call["messages"]  # the same evidence turn
+    assert other["system"][0]["text"] == SYSTEM_PROMPT
+    assert drafted.draft is not None and drafted.draft.citations[0].passage_id == 7
+    assert not drafted.repaired and drafted.failure is None
+
+
+def test_quote_first_uses_the_same_search_the_same_top_k() -> None:
+    seen: list[tuple[str, int]] = []
+
+    def search(question: str, k: int) -> list[Passage]:
+        seen.append((question, k))
+        return [passage(7, WEIGHT_TEXT)]
+
+    qf_calls([reply(QF_GOOD)], search)
+    assert seen == [("Q?", b.TOP_K)]
+
+
+def test_quote_first_blocked_draft_gets_one_repair_in_its_own_style_and_both_calls_count() -> (
+    None
+):
+    drafted, messages = qf_calls([reply(QF_BAD), reply(QF_GOOD)])
+    assert len(messages.calls) == 2
+    first, second = messages.calls
+    assert second["system"][0]["text"] == QUOTE_FIRST_SYSTEM_PROMPT
+    assert second["output_config"]["format"]["schema"] is QUOTE_FIRST_SCHEMA
+    assert second["messages"][:1] == first["messages"]
+    follow_up = second["messages"][2]["content"]
+    assert "- quote_too_short:7" in follow_up and SECRET not in follow_up
+    assert follow_up == repair_text_for(
+        BaselineStyle.QUOTE_FIRST, ["quote_too_short:7"]
+    )
+    assert drafted.repaired and drafted.repair_codes == ["quote_too_short:7"]
+    assert drafted.draft is not None and drafted.draft.answer == QF_GOOD["answer"]
+    assert drafted.usage.input_tokens == 2000  # two calls, both counted
+
+
+def test_quote_first_retries_only_once() -> None:
+    drafted, messages = qf_calls([reply(QF_BAD), reply(QF_BAD), reply(QF_GOOD)])
+    assert len(messages.calls) == 2 and drafted.repaired
+
+
+def test_quote_first_draft_that_passes_g6_costs_one_call() -> None:
+    _, messages = qf_calls([reply(QF_GOOD)])
+    assert len(messages.calls) == 1
+
+
+def test_quote_first_decline_is_a_clean_abstention_path_with_no_retry() -> None:
+    declined = quote_first_body("The evidence is insufficient to answer this.", "")
+    drafted, messages = qf_calls([reply(declined)])
+    assert len(messages.calls) == 1 and not drafted.repaired
+    assert drafted.draft is not None and drafted.draft.citations == []
+    assert b.g6_codes(drafted.draft, drafted.passages) == []
+
+
+def test_quote_first_standard_layout_reply_is_unparseable_and_never_retried() -> None:
+    drafted, messages = qf_calls([reply(GOOD)])  # the old layout
+    assert drafted.failure is BaselineFlag.UNPARSEABLE and drafted.draft is None
+    assert len(messages.calls) == 1
+
+
+def test_quote_first_unused_quote_cannot_cause_a_tag_mismatch_block() -> None:
+    body = quote_first_body("Weight fell by 14.9% on semaglutide [P7].", GOOD_QUOTE)
+    body["quotes"].append(
+        {"passage_id": 8, "quote": "A further extracted sentence that is not used."}
+    )
+    drafted, _ = qf_calls(
+        [reply(body)],
+        lambda *_a: [
+            passage(7, WEIGHT_TEXT),
+            passage(8, "A further extracted sentence that is not used."),
+        ],
+    )
+    assert drafted.draft is not None
+    assert [c.passage_id for c in drafted.draft.citations] == [7]
+    assert b.g6_codes(drafted.draft, drafted.passages) == []
+
+
+def test_the_default_style_is_still_the_standard_baseline() -> None:
+    drafted, messages = two_calls([reply(GOOD)])
+    assert messages.calls[0]["system"][0]["text"] == SYSTEM_PROMPT
+    assert drafted.draft is not None

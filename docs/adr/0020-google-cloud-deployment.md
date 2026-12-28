@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposed (prepared and tested locally; nothing has been created on Google Cloud)
+Accepted on 2026-12-26.
+
+The resources were created on Google Cloud on 25 and 26 December 2026 (the deployment fixes in the git log of those days, for example `30bf04e`, `8f97dca` and `91badb6`, were made against the real services) and the app has been public since 26 December 2026, about 7:16 PM Central (confirmed by the project owner, output not saved in the repo). The text below keeps the plan as it was written on 25 December; the decisions in it were followed, and the runbook records what changed on the way.
 
 ## Date
 
@@ -87,11 +89,14 @@ The cloud ingestion job does not download papers. `python -m ingestion.stage pus
 - **The embedding custom role is too narrow.** Mitigation: the first ingestion run fails with a 403 that names the permission; add it to `embedding_permissions`.
 - **Local state lost.** Mitigation: back it up; teardown by name is possible.
 
-## Evidence (fill in later)
+## Evidence
+
+Status on 2026-12-27. "Not shown" means no record is in the repository.
 
 - Local cloud-mode check with fakes: [deploy/cloud-check](../../deploy/cloud-check) (all five images started in cloud mode; fake metadata server and fake Model Armor).
 - Static tests: `deploy/tests/test_cloud_files.py`. Adapter tests: `apps/api/tests/test_model_armor.py`.
-- After deployment: the live screening results, the private smoke test, the backup restore rehearsal and the passage count on Cloud SQL.
+- After deployment: the live screening results (18 texts, 0 failures, passed on 26 December: confirmed by the project owner, output not saved in the repo), the private smoke test (passed on 26 December: confirmed by the project owner, output not saved in the repo), the backup restore rehearsal (a restore and clean-up are recorded in `backups/restore-drill/last-drill.json`, see [ADR 0027](0027-restore-drill.md); the record holds no comparison result) and the passage count on Cloud SQL (50 papers, 794 passages and the same fingerprint as the local database: confirmed by the project owner, output not saved in the repo).
+- Problems found on the real deployment, each fixed and recorded: the agent's startup probe ([ADR 0022](0022-startup-probes-check-liveness-only.md)), health paths through `run.app` ([ADR 0023](0023-health-paths-through-run-app.md)), the page root behind the proxy ([ADR 0024](0024-ui-root-follows-the-browsers-address.md)), ingestion running migrations without DDL rights (runbook, troubleshooting) and a lost question ([ADR 0026](0026-a-lost-question-never-hangs.md)).
 
 ## Revisit when
 

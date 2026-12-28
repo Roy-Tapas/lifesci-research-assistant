@@ -161,7 +161,7 @@ variable "claude_model" {
 }
 
 variable "turnstile_site_key" {
-  description = "Public Cloudflare Turnstile site key (not secret). The secret key goes in Secret Manager with scripts/add-secrets.ps1."
+  description = "Public Cloudflare Turnstile site key (not secret). The secret key goes in Secret Manager with scripts/deploy/03-add-secrets.ps1."
   type        = string
   default     = ""
 

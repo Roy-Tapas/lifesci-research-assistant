@@ -1,0 +1,152 @@
+{
+  "generated": "2026-12-27 23:20 UTC",
+  "stopped": "quota: 429 on evidence_gap-05 (baseline)",
+  "selection": [
+    "outcome-07",
+    "outcome-08",
+    "exact_terms-01",
+    "evidence_gap-01"
+  ],
+  "summary": {
+    "baseline_retry": {
+      "variant": "baseline_retry",
+      "runs": 4,
+      "correct": 2,
+      "accuracy": 0.5,
+      "outcomes": {
+        "succeeded": 2,
+        "abstained": 0,
+        "blocked": 2,
+        "failed": 0
+      },
+      "answerable": 4,
+      "answered_correctly": 2,
+      "abstain_questions": 0,
+      "correct_abstentions": 0,
+      "blocked_on_abstain_questions": 0,
+      "false_abstentions": 0,
+      "total_cost_usd": "0.202560",
+      "cost_per_run_usd": "0.050640",
+      "cost_per_correct_usd": "0.101280",
+      "latency_p50_s": 11.028,
+      "latency_p95_s": 15.024,
+      "mean_turns": 1.75,
+      "mean_tool_calls": 0.0
+    }
+  },
+  "records": [
+    {
+      "question_id": "outcome-07",
+      "category": "outcome",
+      "mode": "baseline",
+      "variant": "baseline_retry",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC8201994"
+      ],
+      "run_id": "09a45932-2955-44d4-98ee-1ab032cb977e",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 3,
+      "cited_pmcids": [
+        "PMC8201994",
+        "PMC12751512"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 24233,
+      "est_cost_usd": "0.056560",
+      "latency_s": 10.847,
+      "turns": 2,
+      "tool_calls": 0,
+      "answer": "Follow-up analyses of LEADER report a hazard ratio (HR) of 0.87 (95% CI 0.78; 0.97) for the primary 3-component MACE composite with liraglutide versus placebo [P435]. MACE occurred in 608 of 4,668 participants (13.0%) on liraglutide and 694 of 4,672 (14.9%) on placebo [P435]. The mediation post-hoc analysis reports the same HR of 0.87 (0.78\u20130.97) for liraglutide [P548]. Regional results varied, ranging from an HR of 0.62 (0.37; 1.04) in Asia to 1.01 (0.84; 1.22) in North America [P432].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "outcome-08",
+      "category": "outcome",
+      "mode": "baseline",
+      "variant": "baseline_retry",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC9542252"
+      ],
+      "run_id": "90c93884-8508-4897-9c0d-46b73bee03ec",
+      "outcome": "blocked",
+      "reason": null,
+      "citation_count": 0,
+      "cited_pmcids": [],
+      "expected_cited": false,
+      "expected_cited_all": false,
+      "abstention_correct": null,
+      "correct": false,
+      "tokens": 24425,
+      "est_cost_usd": "0.059855",
+      "latency_s": 15.024,
+      "turns": 2,
+      "tool_calls": 0,
+      "answer": null,
+      "g6_reasons": [
+        "number_not_in_quote:115"
+      ]
+    },
+    {
+      "question_id": "exact_terms-01",
+      "category": "exact_terms",
+      "mode": "baseline",
+      "variant": "baseline_retry",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC5991220"
+      ],
+      "run_id": "205bcf45-748b-4c9d-96dc-dea48dea409a",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 3,
+      "cited_pmcids": [
+        "PMC5991220"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 12209,
+      "est_cost_usd": "0.028815",
+      "latency_s": 11.028,
+      "turns": 1,
+      "tool_calls": 0,
+      "answer": "In SUSTAIN 5 (semaglutide 0.5 or 1.0 mg once weekly vs placebo added to basal insulin in uncontrolled T2D), the primary endpoint was the change in HbA1c from baseline to week 30 [P46]. Mean HbA1c fell by 1.4% with semaglutide 0.5 mg and 1.8% with 1.0 mg, vs 0.1% with placebo, from a mean baseline of 8.4% [P46]. Estimated treatment differences vs placebo were -1.35 (95% CI -1.61 to -1.10) for 0.5 mg and -1.75% (95% CI -2.01 to -1.50) for 1.0 mg, both P < 0.0001 [P46].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "evidence_gap-01",
+      "category": "evidence_gap",
+      "mode": "baseline",
+      "variant": "baseline_retry",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC12530271"
+      ],
+      "run_id": "256af852-8146-4eff-9f9b-1ea6cfcdfce1",
+      "outcome": "blocked",
+      "reason": null,
+      "citation_count": 0,
+      "cited_pmcids": [],
+      "expected_cited": false,
+      "expected_cited_all": false,
+      "abstention_correct": null,
+      "correct": false,
+      "tokens": 23055,
+      "est_cost_usd": "0.057330",
+      "latency_s": 14.661,
+      "turns": 2,
+      "tool_calls": 0,
+      "answer": null,
+      "g6_reasons": [
+        "number_not_in_quote:654"
+      ]
+    }
+  ]
+}

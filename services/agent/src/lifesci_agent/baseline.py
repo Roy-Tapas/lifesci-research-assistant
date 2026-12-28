@@ -12,12 +12,14 @@ from typing import Any
 
 from anthropic import Anthropic
 from core.baseline import (
-    BASELINE_SCHEMA,
-    SYSTEM_PROMPT,
     BaselineDraft,
     BaselineFlag,
+    BaselineStyle,
     format_evidence,
-    repair_message,
+    parse_draft,
+    repair_text_for,
+    schema_for,
+    system_prompt_for,
     validate_baseline,
 )
 from core.contracts import (
@@ -148,7 +150,11 @@ def _failed(
 
 
 def ask_model(
-    client: Anthropic, model: str, question: str, passages: Sequence[Passage]
+    client: Anthropic,
+    model: str,
+    question: str,
+    passages: Sequence[Passage],
+    style: BaselineStyle = BaselineStyle.STANDARD,
 ) -> Any:
     """The single Claude call. No thinking or sampling parameters: Sonnet 5.5 rejects them."""
     return client.messages.create(
@@ -157,14 +163,14 @@ def ask_model(
         system=[
             {
                 "type": "text",
-                "text": SYSTEM_PROMPT,
+                "text": system_prompt_for(style),
                 "cache_control": {"type": "ephemeral"},
             }
         ],
         messages=[{"role": "user", "content": format_evidence(question, passages)}],
         output_config={
             "effort": "low",
-            "format": {"type": "json_schema", "schema": BASELINE_SCHEMA},
+            "format": {"type": "json_schema", "schema": schema_for(style)},
         },
     )
 
@@ -176,6 +182,7 @@ def ask_repair(
     passages: Sequence[Passage],
     first_text: str,
     codes: Sequence[str],
+    style: BaselineStyle = BaselineStyle.STANDARD,
 ) -> Any:
     """The one follow-up call: the same turns as the first call, the first draft as the model's
     own turn, then the reason codes. The draft goes to the model only and is never logged."""
@@ -185,18 +192,18 @@ def ask_repair(
         system=[
             {
                 "type": "text",
-                "text": SYSTEM_PROMPT,
+                "text": system_prompt_for(style),
                 "cache_control": {"type": "ephemeral"},
             }
         ],
         messages=[
             {"role": "user", "content": format_evidence(question, passages)},
             {"role": "assistant", "content": first_text},
-            {"role": "user", "content": repair_message(codes)},
+            {"role": "user", "content": repair_text_for(style, codes)},
         ],
         output_config={
             "effort": "low",
-            "format": {"type": "json_schema", "schema": BASELINE_SCHEMA},
+            "format": {"type": "json_schema", "schema": schema_for(style)},
         },
     )
 
@@ -253,12 +260,17 @@ def draft_answer(
     model: str | None = None,
     pricing: Pricing | None = None,
     repair: bool = False,
+    style: BaselineStyle = BaselineStyle.STANDARD,
 ) -> BaselineDrafted:
     """Retrieve the top 10 passages (no rerank) and ask Claude once. Validates nothing.
 
     With ``repair``, a draft that gate G6 would block gets one follow-up call that carries the
     reason codes and passage ids. The second draft replaces the first if it parses, and both calls
     are counted in the usage. The API still runs G6 on whatever is returned.
+
+    ``style`` picks the prompt and the reply layout of the one Claude call (and of the retry). The
+    default is the standard baseline; ``QUOTE_FIRST`` is the evaluation-only variant. The search,
+    the repair rule and everything after the call are identical.
     """
     chosen = model or model_name()
     passages = search(question, TOP_K)
@@ -271,7 +283,7 @@ def draft_answer(
             retrieval_cost_usd=retrieval_cost,
         )
 
-    response = ask_model(client or make_client(), chosen, question, passages)
+    response = ask_model(client or make_client(), chosen, question, passages, style)
     usage = usage_from(response, pricing)
     failure: BaselineFlag | None = None
     draft: BaselineDraft | None = None
@@ -281,7 +293,7 @@ def draft_answer(
         failure = BaselineFlag.TRUNCATED
     else:
         try:
-            draft = BaselineDraft.model_validate_json(_text(response) or "")
+            draft = parse_draft(_text(response) or "", style)
         except ValidationError:
             failure = BaselineFlag.UNPARSEABLE
     codes: list[str] = []
@@ -297,12 +309,13 @@ def draft_answer(
             passages,
             _text(response) or "",
             codes,
+            style,
         )
         usage = usage.plus(usage_from(second, pricing))
         repaired = True
         if second.stop_reason not in ("refusal", "max_tokens"):
             try:
-                draft = BaselineDraft.model_validate_json(_text(second) or "")
+                draft = parse_draft(_text(second) or "", style)
             except ValidationError:
                 pass  # keep the first draft: G6 will block it, and the cost is counted
     return BaselineDrafted(

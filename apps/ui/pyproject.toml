@@ -1,7 +1,7 @@
 [project]
 name = "ui"
 version = "0.1.0"
-description = "Add your description here"
+description = "Gradio page that talks only to the API: visitor cookie, human check and the question and answer panels."
 readme = "README.md"
 authors = [
     { name = "Tapas Roy", email = "82912115+Roy-Tapas@users.noreply.github.com" }

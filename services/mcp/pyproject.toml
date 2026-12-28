@@ -1,7 +1,7 @@
 [project]
 name = "lifesci-mcp"
 version = "0.1.0"
-description = "Add your description here"
+description = "Read-only MCP server with the five retrieval tools over the knowledge schema."
 readme = "README.md"
 authors = [
     { name = "Tapas Roy", email = "82912115+Roy-Tapas@users.noreply.github.com" }

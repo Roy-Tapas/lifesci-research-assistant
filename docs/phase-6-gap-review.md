@@ -1,6 +1,6 @@
 # Phase 6 gap review: what must change before Cloud Run
 
-Review of 25 December 2026 against the code and documents in the repository. Status column updated the same day after the cloud side was built: **no cloud resources or paid calls were created**. The public-access design is in [ADR 0019](adr/0019-public-access-without-login.md); the order of work is in [phase-6-deployment-order.md](phase-6-deployment-order.md).
+Review of 25 December 2026 against the code and documents in the repository. Status column updated the same day after the cloud side was built: **no cloud resources or paid calls were created** at that time. *Update 27 December 2026: the resources were then created and the app has been live since 26 December; the "Status today" column below is as of 25 December and was not updated again.* The public-access design is in [ADR 0019](adr/0019-public-access-without-login.md); the order of work is in [phase-6-deployment-order.md](phase-6-deployment-order.md).
 
 Status: **Built** (real code, tested locally), **Stand-in** (local substitute), **Not built**. Timing: **Before going public** or **Later**. Sources: [threat model](threat-model.md), [sequence diagrams](architecture/sequences.md), [backlog](backlog-phase2-review.md), ADRs [0005](adr/0005-user-identity-propagation.md), [0014](adr/0014-mcp-readonly-role-and-transport.md), [0016](adr/0016-api-gates-execution-and-adapters.md), [0017](adr/0017-gradio-ui-thin-client.md) and [0018](adr/0018-container-layout-and-local-credentials.md).
 

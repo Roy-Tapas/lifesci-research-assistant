@@ -1,7 +1,7 @@
 [project]
 name = "core"
 version = "0.1.0"
-description = "Add your description here"
+description = "Shared contracts, ports, gate G6 and the baseline answer rules, with no I/O."
 readme = "README.md"
 authors = [
     { name = "Tapas Roy", email = "82912115+Roy-Tapas@users.noreply.github.com" }

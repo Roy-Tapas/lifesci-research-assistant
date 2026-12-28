@@ -1,7 +1,7 @@
 [project]
 name = "lifesci-agent"
 version = "0.1.0"
-description = "Add your description here"
+description = "Agent runtime: baseline and agentic answer modes, using the MCP tools and the Anthropic API."
 readme = "README.md"
 authors = [
     { name = "Tapas Roy", email = "82912115+Roy-Tapas@users.noreply.github.com" }
@@ -19,7 +19,6 @@ dependencies = [
 ]
 
 [project.scripts]
-lifesci-agent = "lifesci_agent:main"
 lifesci-agent-api = "lifesci_agent.server:main"
 
 [build-system]

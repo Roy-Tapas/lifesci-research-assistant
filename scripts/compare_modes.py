@@ -12,6 +12,7 @@ the agent container's log. It never reads .env, a key or a token.
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import uuid
@@ -21,15 +22,19 @@ from pathlib import Path
 
 import httpx
 from evals.compare import (
+    AGENT_VARIANTS,
     DEFAULT_SPEND_LIMIT_USD,
     DEFAULT_VARIANTS,
+    QUOTE_FIRST_VARIANTS,
     RETRY_VARIANTS,
     SELECTION,
     Mode,
     RunRecord,
     Variant,
+    agent_variant_problem,
     estimate_cost,
     last_turns,
+    local_headers,
     mix_of,
     parse_g6_reasons,
     parse_usage_row,
@@ -45,10 +50,6 @@ ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = ROOT / "evals" / "golden_v1.jsonl"
 RESULTS = ROOT / "docs" / "results"
 REPORT = RESULTS / "baseline-vs-agent-v1.md"
-HEADERS = {
-    "X-Local-User-Sub": "compare-modes",
-    "X-Local-User-Email": "compare@local.invalid",
-}
 
 
 def compose(*args: str, timeout: int = 30) -> str:
@@ -87,8 +88,32 @@ def g6_lookup(run_id: str) -> list[str] | None:
     return parse_g6_reasons(compose("logs", "--no-log-prefix", "api"), run_id)
 
 
-def show_plan(limit: Decimal, variants: tuple[tuple[Mode, Variant], ...]) -> None:
-    questions = select_questions(load_golden(GOLDEN))
+def safe_label(text: str) -> str:
+    """A file-name word: lowercase letters, digits and hyphens only."""
+    if text and not re.fullmatch(r"[a-z0-9-]{1,40}", text):
+        raise argparse.ArgumentTypeError(
+            "use lowercase letters, digits and hyphens only"
+        )
+    return text
+
+
+def agent_variant_setting() -> str:
+    """AGENT_BASELINE_VARIANT as the running agent container sees it ("" when unset). A name, not
+    a secret. Read with the container's own printenv so a stale container is noticed."""
+    try:
+        return compose(
+            "exec", "-T", "agent", "printenv", "AGENT_BASELINE_VARIANT"
+        ).strip()
+    except subprocess.CalledProcessError:
+        return ""  # printenv exits 1 when the variable is not set
+
+
+def show_plan(
+    limit: Decimal,
+    variants: tuple[tuple[Mode, Variant], ...],
+    only: tuple[str, ...] = SELECTION,
+) -> None:
+    questions = select_questions(load_golden(GOLDEN), only)
     cost = estimate_cost(questions, limit, variants)
     names = ", ".join(v for _, v in variants)
     print(
@@ -134,8 +159,11 @@ def write_report(
     )
 
 
-def save_raw(records: list[RunRecord], stopped: str | None, generated: str) -> Path:
-    raw = RESULTS / f"compare-{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
+def save_raw(
+    records: list[RunRecord], stopped: str | None, generated: str, label: str = ""
+) -> Path:
+    stem = f"compare-{label}-" if label else "compare-"
+    raw = RESULTS / f"{stem}{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
     raw.write_text(
         json.dumps(raw_payload(records, stopped, generated), indent=2), encoding="utf-8"
     )
@@ -156,9 +184,41 @@ def main() -> int:
     )
     parser.add_argument("--api-url", default="http://127.0.0.1:8000")
     parser.add_argument(
+        "--user",
+        type=safe_label,
+        default="compare-modes",
+        help="local test identity name (each user has its own daily allowance)",
+    )
+    parser.add_argument(
         "--baseline-retry",
         action="store_true",
         help="run only baseline mode with the repair retry (variant baseline_retry)",
+    )
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--quote-first",
+        action="store_true",
+        help="run only the evaluation-only quote-first baseline (needs compose.eval.yaml)",
+    )
+    group.add_argument(
+        "--agent-only", action="store_true", help="run only agentic mode"
+    )
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        metavar="QUESTION_ID",
+        help="run these golden question ids instead of the 10 of step 5.7",
+    )
+    parser.add_argument(
+        "--no-report",
+        action="store_true",
+        help="save the raw JSON only; do not overwrite docs/results/baseline-vs-agent-v1.md",
+    )
+    parser.add_argument(
+        "--label",
+        default="",
+        type=safe_label,
+        help="a word put in the raw file name (compare-<label>-<time>.json)",
     )
     parser.add_argument(
         "--with",
@@ -188,14 +248,27 @@ def main() -> int:
         write_report(records, None, names, conclusion, generated)
         print(f"wrote {REPORT}")
         return 0
-    variants = RETRY_VARIANTS if args.baseline_retry else DEFAULT_VARIANTS
+    if args.quote_first:
+        variants = QUOTE_FIRST_VARIANTS
+    elif args.agent_only:
+        variants = AGENT_VARIANTS
+    else:
+        variants = RETRY_VARIANTS if args.baseline_retry else DEFAULT_VARIANTS
+    only = tuple(args.only) if args.only else SELECTION
     if not args.run:
-        show_plan(args.limit, variants)
+        show_plan(args.limit, variants, only)
         return 0
 
-    questions = select_questions(load_golden(GOLDEN), SELECTION)
+    questions = select_questions(load_golden(GOLDEN), only)
+    # Before any paid call: the agent container must run the variant these runs are labelled as.
+    problem = agent_variant_problem(variants, agent_variant_setting())
+    if problem:
+        print(f"Refusing to run: {problem}. Nothing was spent.")
+        return 1
     with httpx.Client(
-        base_url=args.api_url, headers=HEADERS, timeout=httpx.Timeout(180, connect=5)
+        base_url=args.api_url,
+        headers=local_headers(args.user),
+        timeout=httpx.Timeout(180, connect=5),
     ) as client:
         ready = client.get("/readyz")
         if ready.status_code != 200:
@@ -220,18 +293,20 @@ def main() -> int:
             variants,
         )
     generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
-    raw = save_raw(records, stopped, generated)
-    earlier, names = load_records(args.earlier)
-    write_report(
-        [*earlier, *records],
-        stopped,
-        [*names, f"docs/results/{raw.name}"],
-        conclusion,
-        generated,
-    )
+    raw = save_raw(records, stopped, generated, args.label)
+    if not args.no_report:
+        earlier, names = load_records(args.earlier)
+        write_report(
+            [*earlier, *records],
+            stopped,
+            [*names, f"docs/results/{raw.name}"],
+            conclusion,
+            generated,
+        )
     spent = sum((r.est_cost_usd for r in records), Decimal(0))
     print(
-        f"\n{len(records)} runs, ${spent:.4f} spent. stopped: {stopped}\nraw: {raw}\nreport: {REPORT}"
+        f"\n{len(records)} runs, ${spent:.4f} spent. stopped: {stopped}\nraw: {raw}"
+        + ("" if args.no_report else f"\nreport: {REPORT}")
     )
     return 0 if stopped is None else 2
 

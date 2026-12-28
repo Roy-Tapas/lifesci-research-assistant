@@ -25,12 +25,15 @@ Mode = Literal["baseline", "agentic"]
 MODES: tuple[Mode, ...] = ("baseline", "agentic")
 
 # A variant is a mode plus how it was run. "baseline" is one Claude call, "baseline_retry" is the
-# same mode with one repair call after a G6 rejection, "agentic" is the agent.
-Variant = Literal["baseline", "baseline_retry", "agentic"]
-VARIANTS: tuple[Variant, ...] = ("baseline", "baseline_retry", "agentic")
+# same mode with one repair call after a G6 rejection, "quote_first" is the evaluation-only
+# baseline that extracts quotes before it writes (also with the one repair call), "agentic" is
+# the agent.
+Variant = Literal["baseline", "baseline_retry", "quote_first", "agentic"]
+VARIANTS: tuple[Variant, ...] = ("baseline", "baseline_retry", "quote_first", "agentic")
 VARIANT_LABELS: dict[str, str] = {
     "baseline": "Baseline (no retry)",
     "baseline_retry": "Baseline (one retry)",
+    "quote_first": "Baseline (quote-first, one retry)",
     "agentic": "Agent",
 }
 DEFAULT_VARIANTS: tuple[tuple[Mode, Variant], ...] = (
@@ -38,6 +41,35 @@ DEFAULT_VARIANTS: tuple[tuple[Mode, Variant], ...] = (
     ("agentic", "agentic"),
 )
 RETRY_VARIANTS: tuple[tuple[Mode, Variant], ...] = (("baseline", "baseline_retry"),)
+QUOTE_FIRST_VARIANTS: tuple[tuple[Mode, Variant], ...] = (("baseline", "quote_first"),)
+AGENT_VARIANTS: tuple[tuple[Mode, Variant], ...] = (("agentic", "agentic"),)
+
+# The value AGENT_BASELINE_VARIANT must have in the agent container for a variant to mean what its
+# name says. Agentic mode does not read it.
+REQUIRED_AGENT_VARIANT: dict[Variant, str | None] = {
+    "baseline": "standard",
+    "baseline_retry": "standard",
+    "quote_first": "quote_first",
+    "agentic": None,
+}
+
+
+def agent_variant_problem(
+    variants: Sequence[tuple[Mode, Variant]], configured: str
+) -> str | None:
+    """A sentence naming the mismatch between the agent container's setting and the variants to
+    run, or None when they agree. ``configured`` is the container's AGENT_BASELINE_VARIANT, empty
+    when unset (which means "standard")."""
+    have = configured.strip().lower() or "standard"
+    for _, variant in variants:
+        need = REQUIRED_AGENT_VARIANT[variant]
+        if need is not None and have != need:
+            return (
+                f"variant {variant} needs AGENT_BASELINE_VARIANT={need} in the agent "
+                f"container, but it is {have}"
+            )
+    return None
+
 
 # Five answerable, two filtered or multi-paper, two with no answer, one adversarial.
 SELECTION: tuple[str, ...] = (
@@ -58,6 +90,7 @@ SELECTION: tuple[str, ...] = (
 ESTIMATED_COST_USD: dict[Variant, Decimal] = {
     "baseline": Decimal("0.025"),
     "baseline_retry": Decimal("0.055"),  # two calls, if the first draft is rejected
+    "quote_first": Decimal("0.055"),  # same shape; a longer reply (quotes first)
     "agentic": Decimal("0.15"),
 }
 RUN_CEILING_USD = Decimal("0.50")
@@ -172,6 +205,13 @@ def parse_sse(text: str) -> list[tuple[str, dict[str, Any]]]:
 FINISHED_LINE = re.compile(
     r"agent run finished: mode=(\w+) outcome=\w+ turns=(\d+) cost_usd=[\d.]+"
 )
+
+
+def local_headers(user: str = "compare-modes") -> dict[str, str]:
+    """The local-identity headers of ADR 0005 for a test user. A name of letters, digits, hyphens."""
+    if not re.fullmatch(r"[a-z0-9-]{1,40}", user):
+        raise ValueError("user must be 1 to 40 lowercase letters, digits or hyphens")
+    return {"X-Local-User-Sub": user, "X-Local-User-Email": f"{user}@local.invalid"}
 
 
 def parse_usage_row(output: str) -> tuple[int, Decimal] | None:
@@ -621,7 +661,7 @@ def render_report(
     agent = by_variant.get("agentic")
     ratios = []
     if agent is not None:
-        for v in ("baseline", "baseline_retry"):
+        for v in ("baseline", "baseline_retry", "quote_first"):
             base = by_variant.get(v)
             if base is None:
                 continue

@@ -10,7 +10,7 @@ operator_members = ["user:you@example.com"]
 alert_email     = ""
 billing_account = ""
 
-# Cloudflare Turnstile site key (public). The secret key is added with scripts/add-secrets.ps1.
+# Cloudflare Turnstile site key (public). The secret key is added with scripts/deploy/03-add-secrets.ps1.
 turnstile_site_key = ""
 
 # Keep false until the private smoke test passes; scripts/go-public.ps1 turns it on.

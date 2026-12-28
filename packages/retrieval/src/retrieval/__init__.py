@@ -1,2 +1,1 @@
-def hello() -> str:
-    return "Hello from retrieval!"
+"""Postgres retrieval: migrations, hybrid search, embeddings and rerank."""

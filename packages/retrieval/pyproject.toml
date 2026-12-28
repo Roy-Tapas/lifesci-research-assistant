@@ -1,7 +1,7 @@
 [project]
 name = "retrieval"
 version = "0.1.0"
-description = "Add your description here"
+description = "Postgres retrieval: migrations, hybrid search, embeddings and optional rerank."
 readme = "README.md"
 authors = [
     { name = "Tapas Roy", email = "82912115+Roy-Tapas@users.noreply.github.com" }

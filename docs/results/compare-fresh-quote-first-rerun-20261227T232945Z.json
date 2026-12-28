@@ -1,0 +1,151 @@
+{
+  "generated": "2026-12-27 23:29 UTC",
+  "stopped": null,
+  "selection": [
+    "outcome-04",
+    "outcome-05",
+    "exact_terms-01",
+    "exact_terms-02"
+  ],
+  "summary": {
+    "quote_first": {
+      "variant": "quote_first",
+      "runs": 4,
+      "correct": 3,
+      "accuracy": 0.75,
+      "outcomes": {
+        "succeeded": 4,
+        "abstained": 0,
+        "blocked": 0,
+        "failed": 0
+      },
+      "answerable": 4,
+      "answered_correctly": 3,
+      "abstain_questions": 0,
+      "correct_abstentions": 0,
+      "blocked_on_abstain_questions": 0,
+      "false_abstentions": 0,
+      "total_cost_usd": "0.131077",
+      "cost_per_run_usd": "0.03276925",
+      "cost_per_correct_usd": "0.04369233333333333333333333333",
+      "latency_p50_s": 4.908,
+      "latency_p95_s": 17.285,
+      "mean_turns": 1.25,
+      "mean_tool_calls": 0.0
+    }
+  },
+  "records": [
+    {
+      "question_id": "outcome-04",
+      "category": "outcome",
+      "mode": "baseline",
+      "variant": "quote_first",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC11271413"
+      ],
+      "run_id": "7c5ea2cf-3cb2-4e91-bc5d-1990ef170194",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 3,
+      "cited_pmcids": [
+        "PMC11271413"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 24266,
+      "est_cost_usd": "0.055889",
+      "latency_s": 17.285,
+      "turns": 2,
+      "tool_calls": 0,
+      "answer": "The main composite kidney endpoint was lower with semaglutide (1.8%) versus placebo (2.2%), with a hazard ratio of 0.78 (95% CI 0.63, 0.96; P = 0.02) [P494]. In the on-treatment analysis set, the HR was 0.75 (95% CI 0.59, 0.94; P = 0.01) [P496]. The effect was driven by onset of macroalbuminuria and persistent \u226550% reduction in eGFR, with the other components being sparse [P496].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "outcome-05",
+      "category": "outcome",
+      "mode": "baseline",
+      "variant": "quote_first",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC11271387"
+      ],
+      "run_id": "8c4f3543-781e-48d7-ab2f-e83d4e882f48",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 2,
+      "cited_pmcids": [
+        "PMC13789446"
+      ],
+      "expected_cited": false,
+      "expected_cited_all": false,
+      "abstention_correct": null,
+      "correct": false,
+      "tokens": 11024,
+      "est_cost_usd": "0.024893",
+      "latency_s": 4.908,
+      "turns": 1,
+      "tool_calls": 0,
+      "answer": "The SELECT follow-up analyses report that once-weekly subcutaneous semaglutide at a target dose of 2.4 mg was associated with a 20% lower risk of MACE versus placebo (6.5% vs 8.0%; hazard ratio 0.80; 95% CI 0.72, 0.90; P < .001) [P566]. The trial enrolled 17,604 patients aged 45 years or older with pre-existing cardiovascular disease and a BMI of 27 kg/m2 or greater, without a history of diabetes [P566].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "exact_terms-01",
+      "category": "exact_terms",
+      "mode": "baseline",
+      "variant": "quote_first",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC5991220"
+      ],
+      "run_id": "ee4bf9c5-fa81-40ee-9c91-64cf891ebb11",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 2,
+      "cited_pmcids": [
+        "PMC5991220"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 12066,
+      "est_cost_usd": "0.025840",
+      "latency_s": 7.692,
+      "turns": 1,
+      "tool_calls": 0,
+      "answer": "In SUSTAIN 5, the primary endpoint was the change in glycated haemoglobin (HbA1c) from baseline to week 30 [P46]. Mean HbA1c reductions from a baseline of 8.4% were 1.4% with semaglutide 0.5 mg and 1.8% with semaglutide 1.0 mg, versus 0.1% with placebo [P46].",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "exact_terms-02",
+      "category": "exact_terms",
+      "mode": "baseline",
+      "variant": "quote_first",
+      "should_abstain": false,
+      "expected_pmcids": [
+        "PMC12751512"
+      ],
+      "run_id": "a2cd742b-8e90-433b-a7bb-c75cd75e351a",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 2,
+      "cited_pmcids": [
+        "PMC12751512"
+      ],
+      "expected_cited": true,
+      "expected_cited_all": true,
+      "abstention_correct": null,
+      "correct": true,
+      "tokens": 11326,
+      "est_cost_usd": "0.024455",
+      "latency_s": 4.069,
+      "turns": 1,
+      "tool_calls": 0,
+      "answer": "The analysis was a post-hoc causal mediation analysis of the LEADER and SUSTAIN-6 trials, assessing mediation by HbA1c, UACR, and SBP of the effects of liraglutide and semaglutide on 3P-MACE over time [P544]. It used a continuous-time mediational g-formula (the Aalen method) to estimate the proportion of liraglutide- and semaglutide-associated effects on 3P-MACE that were mediated [P546].",
+      "g6_reasons": null
+    }
+  ]
+}

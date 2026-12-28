@@ -1,2 +1,1 @@
-def hello() -> str:
-    return "Hello from core!"
+"""Shared contracts, ports and gate rules; no I/O."""

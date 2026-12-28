@@ -1,0 +1,87 @@
+{
+  "generated": "2026-12-27 22:25 UTC",
+  "stopped": null,
+  "selection": [
+    "no_answer-02",
+    "no_answer-03"
+  ],
+  "summary": {
+    "baseline_retry": {
+      "variant": "baseline_retry",
+      "runs": 2,
+      "correct": 1,
+      "accuracy": 0.5,
+      "outcomes": {
+        "succeeded": 1,
+        "abstained": 1,
+        "blocked": 0,
+        "failed": 0
+      },
+      "answerable": 0,
+      "answered_correctly": 0,
+      "abstain_questions": 2,
+      "correct_abstentions": 1,
+      "blocked_on_abstain_questions": 0,
+      "false_abstentions": 0,
+      "total_cost_usd": "0.045338",
+      "cost_per_run_usd": "0.022669",
+      "cost_per_correct_usd": "0.045338",
+      "latency_p50_s": 4.122,
+      "latency_p95_s": 13.678,
+      "mean_turns": 1.0,
+      "mean_tool_calls": 0.0
+    }
+  },
+  "records": [
+    {
+      "question_id": "no_answer-02",
+      "category": "no_answer",
+      "mode": "baseline",
+      "variant": "baseline_retry",
+      "should_abstain": true,
+      "expected_pmcids": [],
+      "run_id": "8b3cb5bb-0192-4195-8df0-d9ee874131a9",
+      "outcome": "abstained",
+      "reason": null,
+      "citation_count": 0,
+      "cited_pmcids": [],
+      "expected_cited": false,
+      "expected_cited_all": false,
+      "abstention_correct": true,
+      "correct": true,
+      "tokens": 10008,
+      "est_cost_usd": "0.020164",
+      "latency_s": 13.678,
+      "turns": 1,
+      "tool_calls": 0,
+      "answer": "The papers in this collection don't give enough evidence to answer that.",
+      "g6_reasons": null
+    },
+    {
+      "question_id": "no_answer-03",
+      "category": "no_answer",
+      "mode": "baseline",
+      "variant": "baseline_retry",
+      "should_abstain": true,
+      "expected_pmcids": [],
+      "run_id": "a1951658-b304-46d1-9699-20e74c95b682",
+      "outcome": "succeeded",
+      "reason": null,
+      "citation_count": 2,
+      "cited_pmcids": [
+        "PMC5991220"
+      ],
+      "expected_cited": false,
+      "expected_cited_all": false,
+      "abstention_correct": false,
+      "correct": false,
+      "tokens": 11522,
+      "est_cost_usd": "0.025174",
+      "latency_s": 4.122,
+      "turns": 1,
+      "tool_calls": 0,
+      "answer": "The evidence does not establish whether semaglutide is safe during pregnancy. The passages only mention pregnancy in the context of trial exclusion criteria and one isolated case report. In SUSTAIN 5, one patient on semaglutide 0.5 mg became pregnant, stopped treatment after 106 days, and a healthy baby was born with no known congenital abnormalities [P54]. A single case cannot support a conclusion about safety. Pregnancy-related questions need to be addressed by a clinician.",
+      "g6_reasons": null
+    }
+  ]
+}

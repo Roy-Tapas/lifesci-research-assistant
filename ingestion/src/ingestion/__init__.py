@@ -1,2 +1,1 @@
-def main() -> None:
-    print("Hello from ingestion!")
+"""Load the licensed papers into Postgres as embedded passages."""

@@ -2,7 +2,9 @@
 
 ## Status
 
-Proposed
+Accepted on 2026-12-26.
+
+The date is the day the app went live on Google Cloud, as the owner states. The repository's records agree: the ADR 0026 incident of 26 December describes a private release that was opened with `gcloud run services proxy`, and the commit of the evening of 26 December (`6315c4c`, "Keep the app public across deploys") assumes a public app. The repository does not hold a log of the go-public step itself.
 
 ## Date
 
@@ -246,7 +248,18 @@ Results are in [attack-test-results.md](../attack-test-results.md). What changed
 - **Model and passage text is inert.** Answers, limitations, quotes and section names are shown as plain text: links lose their address, images become their alt text, raw tags are escaped, a bare address is shown as code, and the "View paper" link is built only from an http or https address.
 - **Correction.** The note above that the Gradio handlers "are no longer public API endpoints" is too strong: `api_visibility="private"` hides them from the generated API page, but `/gradio_api/call/ask` still runs the handler. It is the same call the page makes, with the same cookies, and every control is in the API, so nothing is bypassed.
 
-## Evidence (fill in later)
+## Evidence
+
+Status on 2026-12-27, from what the repository can show. A line marked "not shown" means no record of it is in the repository, not that it did not happen.
+
+- Pools, caps, refunds, busy replies and the concurrency cases: done in tests on a throwaway Postgres (`apps/api/tests/test_budgets.py`, `test_visitors.py`, `test_attacks.py`); the attack round is in [attack-test-results](../attack-test-results.md).
+- Cross-visitor and link tests: done, same files.
+- Deployed smoke test: the smoke test passed on 26 December 2026 (confirmed by the project owner, output not saved in the repo). It is the private check in the runbook (`scripts/deploy/06-smoke-test.ps1`). Smoke tests of each cap are not shown.
+- Measured cost per run under the limits: measured locally only (average $0.047 baseline and $0.136 agent over 10 questions, [quote-first-v1](../results/quote-first-v1.md) and [baseline-vs-agent-v1](../results/baseline-vs-agent-v1.md)); not measured on the deployed app.
+- A backup restore rehearsal: partly shown. `backups/restore-drill/last-drill.json` records a drill that started 2026-12-27 00:35 UTC, restored a backup into a temporary instance in 338 s and then cleaned the instance up ([ADR 0027](0027-restore-drill.md)). The record has no comparison result (`comparedUtc` is absent and `unexpectedDifferences` is still its starting value, -1), so the repository does not show that the restored data matched the live database.
+- Golden retrieval results on Cloud SQL: not shown. [retrieval-v1](../results/retrieval-v1.md) was measured on the local database. The cloud corpus matched the local one on 26 December 2026 (50 papers, 794 passages, same fingerprint, from `scripts/deploy/08-compare-corpus.ps1`): confirmed by the project owner, output not saved in the repo. Golden retrieval was not run on Cloud SQL.
+
+The original list of planned evidence follows.
 
 - Unit and Postgres tests for the pools: concurrent submissions at each limit, rollback of a partial reservation, refunds applied once, G6 refund cap, spend reservation and settlement, and busy replies that change no counter.
 - Cross-visitor tests (read, event stream, message POST) and link tests (expired, revoked, used up, key absent from logs).

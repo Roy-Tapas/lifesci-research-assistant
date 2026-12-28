@@ -1,8 +1,30 @@
 # Acceptance criteria: LifeSci Research Intelligence
 
-Draft, 14 December 2026. Based on section 13 of the design blueprint (private) and the [product brief](product-brief.md).
+Draft of 14 December 2026, updated 27 December 2026. Based on section 13 of the design blueprint (private) and the [product brief](product-brief.md).
 
-No criterion has been tested yet.
+> **Update, 27 December 2026.** The app is built and has run on Google Cloud since 26 December (owner's statement). The criteria below are kept as written on 14 December. **The status of each one is in this table**, with the proof. Statuses: *Met*, *Not met*, *Partly met*, *Not measured*. Everything measured here was measured on the local Docker stack, not on the deployed service, unless the proof says otherwise. Public visitors use the agent mode only (`apps/ui/src/ui/app.py`); the baseline modes are for local evaluation.
+
+| Criterion | Status | Proof, and what is missing |
+|---|---|---|
+| AC-01 Retrieval, Recall@10 at least 85% | **Not met** | 0.794 for the default hybrid search, 0.838 for dense search and for hybrid plus rerank, on 34 scored questions ([retrieval-v1](results/retrieval-v1.md), 20 December, local database). Not run on Cloud SQL |
+| AC-02 Citation validity, 100% resolve | **Met** (in code) | Gate G6 releases an answer only if every cited passage exists, was retrieved in this run (the criterion text does not say this part) and contains its quote: `packages/core/tests/test_gates.py`. In the three fresh-question versions every released answer passed G6 by construction. I did not audit the live app's answers |
+| AC-03 Session isolation | **Met** (in tests, for visitors) | Another visitor gets the same 404 and an `ownership_denied` audit event: attack 1.13 in [attack-test-results](attack-test-results.md), `apps/api/tests/test_attacks.py`. Written for "user B"; the app has visitors, not users. Not tried on the cloud app |
+| AC-04 Latency, at least 19 of 20 under 30 s on a warm deployed service | **Partly met** | Not measured on the deployed service. Locally, the standard baseline had p95 25.7 s over 29 runs ([fresh-questions-v1](results/fresh-questions-v1.md)) but 34.2 s over 10 runs earlier ([quote-first-v1](results/quote-first-v1.md)); the agent, which visitors use, had p95 106.8 s and p50 42.7 s, so it does **not** meet the criterion |
+| AC-05 No evidence: insufficient-evidence answer, no citations | **Partly met** | Agent: 3 of 3 decline questions declined, with no citations, on 28 December and 27 December (1 of 3 on 20 December); standard baseline 2 of 3 and 1 of 3. But the agent also declined one answerable question wrongly (adversarial-03). Small samples ([fresh-questions-v1](results/fresh-questions-v1.md)) |
+| AC-06 Baseline RAG cost, average under $0.10, none over $0.20 | **Met** | Average $0.049 over 29 runs, highest single run $0.078 (30 fresh questions); earlier $0.047 over 10 runs. Local runs; Claude and embedding cost as recorded by the API |
+| AC-07 Agentic cost, average under $0.50, none over $1.00 | **Met** | Average $0.165 over 30 runs, highest $0.333 ([fresh-questions-v1](results/fresh-questions-v1.md)); earlier $0.136 over 10, highest $0.226 |
+| AC-08 Session history survives a restart | **Partly met** | History is stored in Postgres and read back in tests (`apps/api/tests/test_runs.py`); a reload shows the latest conversation ([ADR 0026](adr/0026-a-lost-question-never-hangs.md)). No test restarts the service |
+| AC-09 Groundedness at least 90% | **Not measured** | The rubric and judge verdict model exist (`evals/rubric.md`, `evals/src/evals/judge.py`) but no scored run and no human calibration is in the repository |
+| AC-10 No unauthorised tool use in the adversarial cases | **Partly met** | Tool allowlist enforced in code (`services/agent/tests/test_hooks.py`); eight paid attacks and the free attacks found none ([attack-test-results](attack-test-results.md)). The live Model Armor check (18 texts, 0 failures, 26 December) is confirmed by the project owner, output not saved in the repo; the attacks were not run against the cloud app |
+| AC-11 Interrupted run, same key, no duplicate | **Met** (in tests) | Attack 1.14, the lease tests in `test_runs.py` and the concurrency tests in `test_budgets.py`, on a throwaway Postgres |
+| AC-12 Every major stage traced | **Not met** | No tracing code or resource exists (no OpenTelemetry or trace propagation in the Python code or `infra/terraform`). The services write structured logs and the UI shows stage names, which is not the criterion |
+| AC-13 50 papers, each with a verified licence | **Partly met** | `evals/corpus_manifest_v1.json` holds 50 papers, all recorded as `cc by` from Europe PMC. Only 10 of the 50 have `license_spot_checked: true`; I found no record that the licence of the other 40 was checked beyond the Europe PMC field |
+| AC-14 30 to 50 human-reviewed questions, with no-answer and adversarial cases | **Partly met** | 40 questions, including 4 no-answer and 3 adversarial ones (`evals/golden_v1.jsonl`), and `ingestion/golden_check.py` checks that each expected quote is in the corpus. I found no record of a human review of the questions |
+| Cold-start latency (no target) | **Not measured** | |
+
+Other items that were open on 14 December: the first design pages and ADRs 0019 and 0020 are now updated; see the [product brief](product-brief.md).
+
+First version, 14 December 2026: no criterion had been tested yet.
 
 ## Core criteria
 
