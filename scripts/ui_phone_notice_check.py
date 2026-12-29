@@ -129,7 +129,7 @@ def check(browser, origin: str, out: Path, probe: bool) -> list[str]:  # type: i
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--channel", default="chrome")
-    parser.add_argument("--out", default=r"C:\AI\LifeSci_screens")
+    parser.add_argument("--out", default=r"screens")
     parser.add_argument("--probe", action="store_true")
     args = parser.parse_args()
     out = Path(args.out)

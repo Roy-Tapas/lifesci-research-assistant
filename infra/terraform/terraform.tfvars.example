@@ -15,3 +15,7 @@ turnstile_site_key = ""
 
 # Keep false until the private smoke test passes; scripts/go-public.ps1 turns it on.
 ui_public = false
+
+# Send the agent's traces to Google Cloud Trace (ADR 0029): adds a collector sidecar and keeps the
+# agent's CPU always allocated (about $0.024 per idle 15 minutes). Keep false until you want it.
+agent_tracing = false

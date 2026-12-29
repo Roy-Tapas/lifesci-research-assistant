@@ -32,10 +32,29 @@ foreach ($n in 'ui', 'api', 'agent', 'mcp') {
     else { Check "$n without a token -> $code (expect refusal)" ($code -eq 403 -or $code -eq 401) }
 }
 
+# The agent's /ready asks the mcp service for its tool list. A cold mcp instance needs about 11
+# seconds to start, so the first answer can be a 5xx. Only that one check is retried, for up to 60
+# seconds (every 5), and it passes at the first 200. Any other check is asked once. A last answer
+# that is not 200 still fails. SMOKE_READY_WAIT_SECONDS and SMOKE_READY_DELAY_SECONDS exist for tests.
+function Get-HttpStatusUntilReady([string]$Url, [string]$Token) {
+    $wait = 60; $delay = 5
+    if ($env:SMOKE_READY_WAIT_SECONDS) { $wait = [int]$env:SMOKE_READY_WAIT_SECONDS }
+    if ($env:SMOKE_READY_DELAY_SECONDS) { $delay = [int]$env:SMOKE_READY_DELAY_SECONDS }
+    $started = Get-Date
+    while ($true) {
+        $code = Get-HttpStatus $Url $Token
+        if ($code -eq 200) { return $code }
+        if (((Get-Date) - $started).TotalSeconds + $delay -gt $wait) { return $code }
+        Write-Host "   (agent /ready answered $code; the mcp service may be starting. Trying again in $delay s)"
+        Start-Sleep -Seconds $delay
+    }
+}
+
 Write-Step 'With your own identity token (expect 200)'
 $token = (Invoke-Gcloud @('auth', 'print-identity-token')).Trim()
 foreach ($p in @(@('ui', '/health'), @('api', '/health'), @('api', '/ready'), @('agent', '/health'), @('agent', '/ready'), @('mcp', '/health'))) {
-    $code = Get-HttpStatus "$($urls.($p[0]))$($p[1])" $token
+    if ($p[0] -eq 'agent' -and $p[1] -eq '/ready') { $code = Get-HttpStatusUntilReady "$($urls.($p[0]))$($p[1])" $token }
+    else { $code = Get-HttpStatus "$($urls.($p[0]))$($p[1])" $token }
     Check "$($p[0])$($p[1]) -> $code" ($code -eq 200)
 }
 $token = $null

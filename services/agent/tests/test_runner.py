@@ -89,7 +89,12 @@ def test_build_options_locks_down() -> None:
     assert o.max_turns == 8 and o.max_budget_usd == 0.5
     assert o.permission_mode == "dontAsk"
     assert cast(Any, o.mcp_servers)["kb"]["headers"] == {"X-MCP-Token": "tok-secret"}
-    assert o.env == {"ANTHROPIC_API_KEY": "sk-test-secret"}
+    assert o.env == {
+        "ANTHROPIC_API_KEY": "sk-test-secret",
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+    }
+    assert o.effort is None
+    assert all(a.effort is None for a in (o.agents or {}).values())
     assert o.agents is not None and set(o.agents) == {"research", "review"}
     assert o.agents["review"].tools == [
         "mcp__kb__validate_citation",
@@ -360,3 +365,27 @@ def test_helpers_ignore_other_messages() -> None:
     assert not runner.kb_server_failed(SystemMessage(subtype="init", data={}))
     assert not runner.subagent_has_no_tools(UserMessage(content="plain text"))
     assert runner.tools_unavailable().reason == runner.TOOLS_UNAVAILABLE
+
+
+def assistant_with_input(name: str, tool_input: dict[str, Any]) -> AssistantMessage:
+    return AssistantMessage(
+        content=[ToolUseBlock(id=name, name=name, input=tool_input)], model="m"
+    )
+
+
+def test_subagent_name_returns_only_a_fixed_name() -> None:
+    assert runner.subagent_name({"subagent_type": "review", "prompt": "secret text"}) == "review"
+    assert runner.subagent_name({"subagent_type": "research"}) == "research"
+    for other in ({"subagent_type": "general"}, {"subagent_type": 5}, {}, None, "review"):
+        assert runner.subagent_name(other) is None
+
+
+@pytest.mark.asyncio
+async def test_review_start_names_the_subagent_and_carries_no_prompt() -> None:
+    msg = assistant_with_input(
+        "Agent", {"subagent_type": "review", "prompt": "DRAFT TEXT secret-marker"}
+    )
+    events = await collect(fake_query([msg, result()]))
+    starts = [e for e in events if e.type == "progress" and e.event == "subagent_start"]
+    assert [e.name for e in starts] == ["review"]  # type: ignore[union-attr]
+    assert "secret-marker" not in " ".join(e.model_dump_json() for e in events if e.type == "progress")

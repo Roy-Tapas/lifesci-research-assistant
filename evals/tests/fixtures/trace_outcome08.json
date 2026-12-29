@@ -1,0 +1,863 @@
+{
+"result": {
+"resourceSpans": [
+{
+"scopeSpans": [
+{
+"spans": [
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "571ebba198e73587",
+"name": "claude_code.llm_request",
+"startTimeUnixNano": "1798473371782000000",
+"endTimeUnixNano": "1798473373068061122",
+"parentSpanId": "2bcea10884550a2f",
+"attributes": [
+{
+"key": "effort",
+"value": {
+"stringValue": "medium"
+}
+},
+{
+"key": "model",
+"value": {
+"stringValue": "claude-haiku-5-5"
+}
+},
+{
+"key": "output_tokens",
+"value": {
+"intValue": "28"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "llm_request"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "1c7798d1ca200d2e",
+"name": "claude_code.llm_request",
+"startTimeUnixNano": "1798473371796000000",
+"endTimeUnixNano": "1798473373474734252",
+"parentSpanId": "2bcea10884550a2f",
+"attributes": [
+{
+"key": "effort",
+"value": {
+"stringValue": "medium"
+}
+},
+{
+"key": "model",
+"value": {
+"stringValue": "claude-sonnet-5-5"
+}
+},
+{
+"key": "output_tokens",
+"value": {
+"intValue": "197"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "llm_request"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "4858e92bd175241f",
+"name": "claude_code.tool.blocked_on_user",
+"startTimeUnixNano": "1798473373479000000",
+"endTimeUnixNano": "1798473373480623701",
+"parentSpanId": "079ca817821f21c6",
+"attributes": [
+{
+"key": "decision",
+"value": {
+"stringValue": "accept"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.blocked_on_user"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "Agent"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "a255fc4e715be31d",
+"name": "claude_code.tool.blocked_on_user",
+"startTimeUnixNano": "1798473374601000000",
+"endTimeUnixNano": "1798473374602631400",
+"parentSpanId": "e1455b5296a21e45",
+"attributes": [
+{
+"key": "decision",
+"value": {
+"stringValue": "accept"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.blocked_on_user"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "mcp__kb__search_literature"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "1b88644fd6ec283a",
+"name": "claude_code.llm_request",
+"startTimeUnixNano": "1798473373502000000",
+"endTimeUnixNano": "1798473374616188870",
+"parentSpanId": "6c8967ac54c5832a",
+"attributes": [
+{
+"key": "effort",
+"value": {
+"stringValue": "medium"
+}
+},
+{
+"key": "model",
+"value": {
+"stringValue": "claude-sonnet-5-5"
+}
+},
+{
+"key": "output_tokens",
+"value": {
+"intValue": "110"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "llm_request"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "7b30beb0a528b8ef",
+"name": "claude_code.tool.execution",
+"startTimeUnixNano": "1798473374603000000",
+"endTimeUnixNano": "1798473376071994988",
+"parentSpanId": "e1455b5296a21e45",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.execution"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "mcp__kb__search_literature"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "e1455b5296a21e45",
+"name": "claude_code.tool",
+"startTimeUnixNano": "1798473374601000000",
+"endTimeUnixNano": "1798473376071882988",
+"parentSpanId": "6c8967ac54c5832a",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "mcp__kb__search_literature"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "c46bc49d558afe4a",
+"name": "claude_code.llm_request",
+"startTimeUnixNano": "1798473376088000000",
+"endTimeUnixNano": "1798473382920667596",
+"parentSpanId": "6c8967ac54c5832a",
+"attributes": [
+{
+"key": "effort",
+"value": {
+"stringValue": "medium"
+}
+},
+{
+"key": "model",
+"value": {
+"stringValue": "claude-sonnet-5-5"
+}
+},
+{
+"key": "output_tokens",
+"value": {
+"intValue": "1019"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "llm_request"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "6c8967ac54c5832a",
+"name": "claude_code.tool.execution",
+"startTimeUnixNano": "1798473373481000000",
+"endTimeUnixNano": "1798473382983816583",
+"parentSpanId": "079ca817821f21c6",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.execution"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "Agent"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "079ca817821f21c6",
+"name": "claude_code.tool",
+"startTimeUnixNano": "1798473373479000000",
+"endTimeUnixNano": "1798473382983914784",
+"parentSpanId": "2bcea10884550a2f",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool"
+}
+},
+{
+"key": "subagent_type",
+"value": {
+"stringValue": "research"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "Agent"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "5629f4fd6933aa5b",
+"name": "claude_code.llm_request",
+"startTimeUnixNano": "1798473383006000000",
+"endTimeUnixNano": "1798473387400018107",
+"parentSpanId": "2bcea10884550a2f",
+"attributes": [
+{
+"key": "effort",
+"value": {
+"stringValue": "medium"
+}
+},
+{
+"key": "model",
+"value": {
+"stringValue": "claude-sonnet-5-5"
+}
+},
+{
+"key": "output_tokens",
+"value": {
+"intValue": "550"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "llm_request"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "f640cdeddd85fa68",
+"name": "claude_code.tool.blocked_on_user",
+"startTimeUnixNano": "1798473387404000000",
+"endTimeUnixNano": "1798473387405479801",
+"parentSpanId": "a38cb4b5afc74485",
+"attributes": [
+{
+"key": "decision",
+"value": {
+"stringValue": "accept"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.blocked_on_user"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "Agent"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "6f8fe27594b7cd97",
+"name": "claude_code.tool.blocked_on_user",
+"startTimeUnixNano": "1798473388027000000",
+"endTimeUnixNano": "1798473388028574300",
+"parentSpanId": "077aa8b6550462bb",
+"attributes": [
+{
+"key": "decision",
+"value": {
+"stringValue": "accept"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.blocked_on_user"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "mcp__kb__validate_citation"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "aed9da603db32e97",
+"name": "claude_code.llm_request",
+"startTimeUnixNano": "1798473387428000000",
+"endTimeUnixNano": "1798473388034820208",
+"parentSpanId": "f9b872aae925e68e",
+"attributes": [
+{
+"key": "effort",
+"value": {
+"stringValue": "medium"
+}
+},
+{
+"key": "model",
+"value": {
+"stringValue": "claude-sonnet-5-5"
+}
+},
+{
+"key": "output_tokens",
+"value": {
+"intValue": "59"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "llm_request"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "6f4cf8afa03d9f53",
+"name": "claude_code.tool.execution",
+"startTimeUnixNano": "1798473388028000000",
+"endTimeUnixNano": "1798473388067970614",
+"parentSpanId": "077aa8b6550462bb",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.execution"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "mcp__kb__validate_citation"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "077aa8b6550462bb",
+"name": "claude_code.tool",
+"startTimeUnixNano": "1798473388027000000",
+"endTimeUnixNano": "1798473388068766214",
+"parentSpanId": "f9b872aae925e68e",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "mcp__kb__validate_citation"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "86d93a52f3067e10",
+"name": "claude_code.tool.blocked_on_user",
+"startTimeUnixNano": "1798473388939000000",
+"endTimeUnixNano": "1798473388940916901",
+"parentSpanId": "f7b32565806f0b02",
+"attributes": [
+{
+"key": "decision",
+"value": {
+"stringValue": "accept"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.blocked_on_user"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "mcp__kb__get_article_section"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "ce6f9029644f16a8",
+"name": "claude_code.llm_request",
+"startTimeUnixNano": "1798473388077000000",
+"endTimeUnixNano": "1798473388948419799",
+"parentSpanId": "f9b872aae925e68e",
+"attributes": [
+{
+"key": "effort",
+"value": {
+"stringValue": "medium"
+}
+},
+{
+"key": "model",
+"value": {
+"stringValue": "claude-sonnet-5-5"
+}
+},
+{
+"key": "output_tokens",
+"value": {
+"intValue": "109"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "llm_request"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "4d666663ad5bc3b4",
+"name": "claude_code.tool.execution",
+"startTimeUnixNano": "1798473388941000000",
+"endTimeUnixNano": "1798473388976812512",
+"parentSpanId": "f7b32565806f0b02",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.execution"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "mcp__kb__get_article_section"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "f7b32565806f0b02",
+"name": "claude_code.tool",
+"startTimeUnixNano": "1798473388939000000",
+"endTimeUnixNano": "1798473388977035313",
+"parentSpanId": "f9b872aae925e68e",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "mcp__kb__get_article_section"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "c9c3492ccd7eca0f",
+"name": "claude_code.llm_request",
+"startTimeUnixNano": "1798473388988000000",
+"endTimeUnixNano": "1798473397975181780",
+"parentSpanId": "f9b872aae925e68e",
+"attributes": [
+{
+"key": "effort",
+"value": {
+"stringValue": "medium"
+}
+},
+{
+"key": "model",
+"value": {
+"stringValue": "claude-sonnet-5-5"
+}
+},
+{
+"key": "output_tokens",
+"value": {
+"intValue": "1449"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "llm_request"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "f9b872aae925e68e",
+"name": "claude_code.tool.execution",
+"startTimeUnixNano": "1798473387406000000",
+"endTimeUnixNano": "1798473397982857025",
+"parentSpanId": "a38cb4b5afc74485",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.execution"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "Agent"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "a38cb4b5afc74485",
+"name": "claude_code.tool",
+"startTimeUnixNano": "1798473387404000000",
+"endTimeUnixNano": "1798473397982780826",
+"parentSpanId": "2bcea10884550a2f",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool"
+}
+},
+{
+"key": "subagent_type",
+"value": {
+"stringValue": "review"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "Agent"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "81382a488a8fa750",
+"name": "claude_code.llm_request",
+"startTimeUnixNano": "1798473398000000000",
+"endTimeUnixNano": "1798473403529228668",
+"parentSpanId": "2bcea10884550a2f",
+"attributes": [
+{
+"key": "effort",
+"value": {
+"stringValue": "medium"
+}
+},
+{
+"key": "model",
+"value": {
+"stringValue": "claude-sonnet-5-5"
+}
+},
+{
+"key": "output_tokens",
+"value": {
+"intValue": "897"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "llm_request"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "13a98c74d911907f",
+"name": "claude_code.tool.blocked_on_user",
+"startTimeUnixNano": "1798473403557000000",
+"endTimeUnixNano": "1798473403557871800",
+"parentSpanId": "4a0eda9cc28fc156",
+"attributes": [
+{
+"key": "decision",
+"value": {
+"stringValue": "reject"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.blocked_on_user"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "StructuredOutput"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "4a0eda9cc28fc156",
+"name": "claude_code.tool",
+"startTimeUnixNano": "1798473403557000000",
+"endTimeUnixNano": "1798473403558113300",
+"parentSpanId": "2bcea10884550a2f",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "StructuredOutput"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "2dabf129bc2c4e0c",
+"name": "claude_code.llm_request",
+"startTimeUnixNano": "1798473403571000000",
+"endTimeUnixNano": "1798473408032455428",
+"parentSpanId": "2bcea10884550a2f",
+"attributes": [
+{
+"key": "effort",
+"value": {
+"stringValue": "medium"
+}
+},
+{
+"key": "model",
+"value": {
+"stringValue": "claude-sonnet-5-5"
+}
+},
+{
+"key": "output_tokens",
+"value": {
+"intValue": "849"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "llm_request"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "86b285544514ffa5",
+"name": "claude_code.tool.blocked_on_user",
+"startTimeUnixNano": "1798473408053000000",
+"endTimeUnixNano": "1798473408054513100",
+"parentSpanId": "a61fa1af27bdc80e",
+"attributes": [
+{
+"key": "decision",
+"value": {
+"stringValue": "accept"
+}
+},
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.blocked_on_user"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "StructuredOutput"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "47870fc2832bb190",
+"name": "claude_code.tool.execution",
+"startTimeUnixNano": "1798473408055000000",
+"endTimeUnixNano": "1798473408056123001",
+"parentSpanId": "a61fa1af27bdc80e",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool.execution"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "StructuredOutput"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "a61fa1af27bdc80e",
+"name": "claude_code.tool",
+"startTimeUnixNano": "1798473408053000000",
+"endTimeUnixNano": "1798473408056002301",
+"parentSpanId": "2bcea10884550a2f",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "tool"
+}
+},
+{
+"key": "tool_name",
+"value": {
+"stringValue": "StructuredOutput"
+}
+}
+]
+},
+{
+"traceId": "0123456789abcdef0123456789abcdef",
+"spanId": "2bcea10884550a2f",
+"name": "claude_code.interaction",
+"startTimeUnixNano": "1798473371710000000",
+"endTimeUnixNano": "1798473408069549536",
+"attributes": [
+{
+"key": "span.type",
+"value": {
+"stringValue": "interaction"
+}
+}
+]
+}
+]
+}
+]
+}
+]
+}
+}

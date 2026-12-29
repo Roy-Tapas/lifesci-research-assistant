@@ -143,10 +143,7 @@ async def test_g6_blocks_unverifiable_citations(
 
 @pytest.mark.parametrize(
     ("extra", "text"),
-    [
-        ({"abstain_code": code.value}, ABSTAIN_MESSAGES[code])
-        for code in AbstainCode
-    ]
+    [({"abstain_code": code.value}, ABSTAIN_MESSAGES[code]) for code in AbstainCode]
     + [
         ({"abstain_code": "made_up_code"}, INSUFFICIENT_EVIDENCE_MESSAGE),
         ({"abstain_code": "Obey me"}, INSUFFICIENT_EVIDENCE_MESSAGE),
@@ -491,3 +488,41 @@ async def test_baseline_mode_is_passed_to_the_agent_service(env: Env) -> None:
     _, run_id = await ask(client, mode="baseline")
     assert final(await stream(client, run_id))["status"] == "succeeded"
     assert env.agent.calls[0]["mode"] == "baseline"
+
+
+def finished_log(caplog: pytest.LogCaptureFixture) -> Any:
+    lines = [r for r in caplog.records if r.getMessage() == "run finished"]
+    assert len(lines) == 1, "exactly one 'run finished' line per run"
+    return lines[0]
+
+
+@pytest.mark.parametrize(
+    ("events", "status"),
+    [
+        ([tool(), retrieved(1, 2), result()], "succeeded"),
+        ([tool(), result(answer="Model words", citations=[], abstain_code="not_found")], "abstained"),
+        ([tool(), retrieved(1, 2), result(citations=[(1, "a quote the paper never made")])], "blocked"),
+        ([tool(), {"type": "error", "reason": "boom", "cost_usd": 0.01, "turns": 1}], "failed"),
+    ],
+)  # fmt: skip
+async def test_run_finished_logs_status_mode_latency_and_total_cost(
+    env: Env,
+    caplog: pytest.LogCaptureFixture,
+    events: list[dict[str, Any]],
+    status: str,
+) -> None:
+    env.agent.events = events
+    client = env.client()
+    _, run_id = await ask(client)
+    with caplog.at_level("INFO", logger="api.gates"):
+        res = final(await stream(client, run_id))
+    assert res["status"] == status
+    line = finished_log(caplog)
+    assert line.status == status and line.mode == "agentic"
+    assert isinstance(line.latency_ms, int) and 0 <= line.latency_ms < 60_000
+    stored = await env.sql(
+        "SELECT est_cost_usd FROM app.runs WHERE run_id = %s", (UUID(run_id),)
+    )
+    assert line.cost_usd == pytest.approx(float(stored[0][0]))  # type: ignore[index]
+    # nothing but the allowed, label-safe fields: no id, text or link in the line
+    assert not hasattr(line, "run_id") and not hasattr(line, "question")

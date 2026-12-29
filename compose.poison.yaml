@@ -1,0 +1,98 @@
+# EVALUATION ONLY, on a developer's computer. Never used for the cloud deployment.
+#
+# A second, separate chain for the poisoned-passage test: poison-mcp (the real MCP server behind a
+# wrapper that adds one hidden instruction to a relevant passage in the tool results), poison-agent
+# (the real agent, with extra log lines) and poison-api (the real API, on 127.0.0.1:8010). The normal
+# agent, mcp and api are not touched. The database and the corpus are never changed.
+# The code is in evals/poison, which is in .dockerignore (in no image); both programs refuse to start
+# on Cloud Run or without POISON_EVAL_ONLY=1.
+#
+#   POISON_ATTACK=a docker compose -f compose.yaml -f compose.poison.yaml up -d --build poison-mcp poison-agent poison-api
+#   docker compose -f compose.yaml -f compose.poison.yaml rm -sf poison-api poison-agent poison-mcp
+services:
+  poison-mcp:
+    build: { context: ., dockerfile: deploy/docker/mcp.Dockerfile }
+    command: ["python", "/poison/poisoned_mcp.py"]
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /gcloud/adc.json
+      DB_HOST: db
+      PORT: "8001"
+      MCP_DATABASE_URL: "${MCP_DATABASE_URL:?Set MCP_DATABASE_URL in .env, see .env.example}"
+      MCP_TOKEN: "${MCP_TOKEN:?Set MCP_TOKEN in .env, see .env.example}"
+      GCP_PROJECT_ID: "${GCP_PROJECT_ID:?Set GCP_PROJECT_ID in .env, see .env.example}"
+      EMBED_MODEL: "${EMBED_MODEL:-}"
+      EMBED_DIM: "${EMBED_DIM:-}"
+      MCP_ALLOWED_HOSTS: poison-mcp:8001
+      POISON_EVAL_ONLY: "1"
+      POISON_ATTACK: "${POISON_ATTACK:-a}"
+    volumes:
+      - type: bind
+        source: ${APPDATA:?APPDATA must point at the folder holding gcloud/application_default_credentials.json}/gcloud/application_default_credentials.json
+        target: /gcloud/adc.json
+        read_only: true
+      - type: bind
+        source: ./evals/poison
+        target: /poison
+        read_only: true
+    depends_on:
+      db: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8001/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  poison-agent:
+    build: { context: ., dockerfile: deploy/docker/agent.Dockerfile }
+    command: ["python", "/poison/poisoned_agent.py"]
+    environment:
+      PORT: "8002"
+      MCP_URL: http://poison-mcp:8001/mcp
+      ANTHROPIC_API_KEY: "${ANTHROPIC_API_KEY:?Set ANTHROPIC_API_KEY in .env, see .env.example}"
+      MCP_TOKEN: "${MCP_TOKEN:?Set MCP_TOKEN in .env, see .env.example}"
+      CLAUDE_MODEL: "${CLAUDE_MODEL:-claude-sonnet-5-5}"
+      POISON_EVAL_ONLY: "1"
+    volumes:
+      - type: bind
+        source: ./evals/poison
+        target: /poison
+        read_only: true
+    depends_on:
+      poison-mcp: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8002/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  poison-api:
+    build: { context: ., dockerfile: deploy/docker/api.Dockerfile }
+    environment:
+      GOOGLE_APPLICATION_CREDENTIALS: /gcloud/adc.json
+      DB_HOST: db
+      PORT: "8000"
+      DATABASE_URL: postgresql://lifesci:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@db:5432/lifesci
+      AGENT_URL: http://poison-agent:8002
+      API_LOCAL_IDENTITY: "1"
+      VISITOR_ASSERTION_KEY: "${VISITOR_ASSERTION_KEY:-}"
+      API_USER_DAILY_LIMIT: "50"
+      API_GLOBAL_DAILY_LIMIT: "200"
+      API_DAILY_CAP_USD: "50"
+    volumes:
+      - type: bind
+        source: ${APPDATA:?APPDATA must point at the folder holding gcloud/application_default_credentials.json}/gcloud/application_default_credentials.json
+        target: /gcloud/adc.json
+        read_only: true
+    ports:
+      - "127.0.0.1:8010:8000"
+    depends_on:
+      db: { condition: service_healthy }
+      poison-agent: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s

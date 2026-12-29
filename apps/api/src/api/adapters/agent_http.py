@@ -65,6 +65,15 @@ def map_line(
     kind = obj.get("type")
     events: list[AgentEvent] = []
     if kind == "progress":
+        if obj.get("event") == "subagent_start" and obj.get("name") == "review":
+            # The review subagent usually calls no tool, so its start is the signal. Show the
+            # stage once per round: not again when validate_citation also runs inside it.
+            if current != Stage.REVIEWING:
+                events.append(StageEvent(stage=Stage.REVIEWING))
+            return events, Stage.REVIEWING
+        if obj.get("event") == "subagent_stop":
+            # A subagent ended. If it was the review, the next review round shows the stage again.
+            return events, (None if current == Stage.REVIEWING else current)
         if obj.get("event") != "tool":
             return events, current
         try:

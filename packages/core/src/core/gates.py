@@ -164,6 +164,30 @@ def number_in(text: str, number: str) -> bool:
     return re.search(pattern, text) is not None
 
 
+def _failing_numbers(
+    answer: str, folded: Mapping[int, Sequence[str]]
+) -> list[tuple[str, list[int]]]:
+    """(number, tagged ids) for each number in a tagged sentence that is in none of the quotes cited
+    for its tags. The one place that decides this, so the gate and its message cannot disagree."""
+    failing: list[tuple[str, list[int]]] = []
+    for sentence in _SENTENCE_BREAK.split(answer):
+        tagged = sorted(int(found) for found in _TAG.findall(sentence))
+        if not tagged:
+            continue
+        cited = " ".join(text for pid in tagged for text in folded.get(pid, []))
+        failing += [
+            (n, tagged) for n in answer_numbers(sentence) if not number_in(cited, n)
+        ]
+    return failing
+
+
+def _folded_quotes(quotes: Sequence[tuple[int, str]]) -> dict[int, list[str]]:
+    folded: dict[int, list[str]] = {}
+    for pid, quote in quotes:
+        folded.setdefault(pid, []).append(fold_text(quote))
+    return folded
+
+
 def quote_support_problems(
     answer: str, quotes: Sequence[tuple[int, str]]
 ) -> list[tuple[str, int]]:
@@ -177,20 +201,44 @@ def quote_support_problems(
     Returns sorted, unique (reason code, passage id) pairs. Quotes are not otherwise judged here.
     """
     problems: set[tuple[str, int]] = set()
-    folded: dict[int, list[str]] = {}
-    for pid, quote in quotes:
-        text = fold_text(quote)
-        folded.setdefault(pid, []).append(text)
-        if len(text) < MIN_QUOTE_CHARS or len(text.split()) < MIN_QUOTE_WORDS:
+    folded = _folded_quotes(quotes)
+    for pid, texts in folded.items():
+        if any(
+            len(text) < MIN_QUOTE_CHARS or len(text.split()) < MIN_QUOTE_WORDS
+            for text in texts
+        ):
             problems.add((QUOTE_TOO_SHORT, pid))
-    for sentence in _SENTENCE_BREAK.split(answer):
-        tagged = sorted(int(found) for found in _TAG.findall(sentence))
-        if not tagged:
-            continue
-        cited = " ".join(text for pid in tagged for text in folded.get(pid, []))
-        if any(not number_in(cited, n) for n in answer_numbers(sentence)):
-            problems.update((NUMBER_NOT_IN_QUOTE, pid) for pid in tagged)
+    for _, tagged in _failing_numbers(answer, folded):
+        problems.update((NUMBER_NOT_IN_QUOTE, pid) for pid in tagged)
     return sorted(problems)
+
+
+class NumberFailure(Contract):
+    """A number that is in a tagged sentence but in none of the quotes cited for its tags."""
+
+    number: str
+    tags: list[int]
+    in_passages: list[int]  # tagged passages whose stored text contains the number
+
+
+def number_failures(
+    answer: str, quotes: Sequence[tuple[int, str]], texts: Mapping[int, str]
+) -> list[NumberFailure]:
+    """Each number behind a number_not_in_quote problem, with its tags and which of the tagged
+    passages (by their stored text) contain it. Uses the same decision as quote_support_problems:
+    it returns something exactly when that function reports number_not_in_quote."""
+    out: dict[tuple[str, tuple[int, ...]], NumberFailure] = {}
+    for number, tagged in _failing_numbers(answer, _folded_quotes(quotes)):
+        have = [
+            pid
+            for pid in tagged
+            if pid in texts and number_in(fold_text(texts[pid]), number)
+        ]
+        out.setdefault(
+            (number, tuple(tagged)),
+            NumberFailure(number=number, tags=tagged, in_passages=have),
+        )
+    return list(out.values())
 
 
 def answer_tag_ids(answer: str) -> set[int]:

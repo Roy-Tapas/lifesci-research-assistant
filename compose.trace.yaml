@@ -1,0 +1,32 @@
+# LOCAL TRACING ONLY, on a developer's computer. Never used for the cloud deployment.
+#
+# Adds a Jaeger trace viewer and switches on Claude Code's OpenTelemetry traces in the agent
+# service, to measure where the time goes in a slow question. It changes no prompt, model, hook,
+# gate or limit. Jaeger keeps traces in memory only, so do not restart it before reading them.
+# OTEL_LOG_TOOL_DETAILS records tool inputs (question text): the agent refuses it on Cloud Run,
+# and neither compose.yaml nor Terraform sets any of these variables.
+#
+#   docker compose -f compose.yaml -f compose.trace.yaml up -d --build agent jaeger
+#   docker compose up -d agent          # back to the normal agent (leave jaeger running)
+#
+# Viewer: http://localhost:16686
+services:
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "127.0.0.1:16686:16686"
+  agent:
+    environment:
+      CLAUDE_CODE_ENABLE_TELEMETRY: "1"
+      CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: "1"
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://jaeger:4318
+      OTEL_TRACES_EXPORT_INTERVAL: "1000"
+      OTEL_SERVICE_NAME: lifesci-agent
+      OTEL_LOG_TOOL_DETAILS: "1"
+      # Speed trials only: low, medium or high; empty or unset means the SDK default (today).
+      AGENT_SUPERVISOR_EFFORT: ${AGENT_SUPERVISOR_EFFORT:-}
+      AGENT_SUBAGENT_EFFORT: ${AGENT_SUBAGENT_EFFORT:-}
+    depends_on:
+      jaeger: { condition: service_started }

@@ -72,7 +72,7 @@ You need these on this computer. Terraform and gitleaks were installed into `C:\
 | Docker Desktop (running) | `docker version` |
 | Google Cloud CLI | `gcloud version`, and `gcloud auth list` shows your account |
 
-Run every script from the repository folder (`C:\AI\LifeSci_Research`) like this: `powershell -ExecutionPolicy Bypass -File scripts\deploy\01-check.ps1`. If Windows blocks a script, that flag is the fix.
+Run every script from the repository folder (`<repository folder>`) like this: `powershell -ExecutionPolicy Bypass -File scripts\deploy\01-check.ps1`. If Windows blocks a script, that flag is the fix.
 
 ## The steps
 
@@ -367,6 +367,23 @@ Decide fast, then go slowly. Every step that changes Google Cloud is yours to ru
 7. **Afterwards:** write down what happened, how long it took and what was lost, and delete any temporary instance you made.
 
 If the whole instance was deleted, backups go with it (Cloud SQL deletes automated backups with the instance unless a final backup was kept: **[Confirm]**). The local `backups\*.dump` files and the local database are then the master copy; re-run steps 5 to 10.
+
+## When an alert arrives
+
+One entry per alert. Each alert email names the alert; find it here. Dashboard: Cloud console, Monitoring, Dashboards, "LifeSci agent". Targets: Monitoring, Services, "LifeSci questions" (two SLOs, 28 days; with a few questions a day one bad run moves them a lot, so they are targets to watch, not proof).
+
+| Alert | What it means | Do this first |
+|---|---|---|
+| LifeSci: server errors (5xx) | More than 5 server errors in 5 minutes from one service | Open the dashboard chart "Server errors (5xx) per service", then `gcloud logging read 'resource.labels.service_name="lifesci-<service>" AND severity>=ERROR' --limit 20`. If it began with a deploy, roll back: `rollback.ps1 -Service <service>` |
+| LifeSci: kill switch is on and refusing questions | The kill switch is on (you set it, or it switched on after repeated Claude failures) | `api.admin --remote stats`; when the cause is fixed, `api.admin --remote kill-switch off` |
+| LifeSci: a daily cap was reached | A daily spend or question cap stopped questions. This is the limit working | Nothing to repair. Wait for the reset (00:00 UTC), or raise a limit on purpose with `api.admin --remote setting` |
+| LifeSci: Model Armor is unavailable | Three or more screening failures in 10 minutes; questions are not released | `gcloud logging read 'jsonPayload.event:"screening unavailable"' --limit 5`; check the Model Armor API and its template |
+| LifeSci monthly (Google Cloud only) budget | Google Cloud spend passed 50%, 80% or 100% of the budget. Claude cost is not in it | Billing, Reports; `terraform state list` for a stray resource. Claude spend is in the Anthropic console |
+| **LifeSci: 2 or more failed or blocked questions in 1 hour** | Questions ended `failed` or `blocked` more than once in an hour | Dashboard chart "Questions by outcome per hour", then the agent and api logs of that hour for the reason. A failed run is refunded to the visitor, but its Claude cost is kept |
+| **LifeSci: 3 or more questions slower than 75 s in 6 hours** | Slow questions in a row. One slow run alone can be an agent cold start (about a minute) and does not alert | Dashboard chart "Response time, slow end (P95)", then the Trace Explorer for the slow runs. Check whether the agent restarted many times (chart "Running instances per service") |
+| **LifeSci: the app is down (ui /health fails in 2 of 3 places)** | The public page did not answer `/health` from at least 2 of 3 places. The check exists only while the ui is public, so a paused demo raises no alarm | Open the public address yourself. If it fails, look at the service `lifesci-ui` (a bad deploy: `rollback.ps1 -Service ui`). `/health` calls neither the api nor Claude, so a failure is the ui itself or the network |
+
+**Two things seen on 29 December 2026 when deploying the alerts.** (1) The first `05-deploy.ps1 -Stage 2` failed on one alert with a 404: the new logs-based metric `lifesci_slow_runs` was not visible to Cloud Monitoring yet. Wait a few minutes and run the same command again; it is safe to repeat and it passed. (2) Every plan lists `google_monitoring_dashboard.agent` as a change even when nothing changed: Google adds its own fields (`etag`, `targetAxis`, empty `groupByFields`) to the stored dashboard, so Terraform sees a difference. It is harmless; applying it changes no chart.
 
 ## If a check or a question fails
 

@@ -125,3 +125,7 @@ def test_the_allowance_line_covers_every_status() -> None:
 def test_default_reset_is_the_next_utc_midnight() -> None:
     now = datetime(2026, 12, 25, 16, 30, tzinfo=UTC)
     assert messages.next_utc_midnight(now) == datetime(2026, 12, 26, tzinfo=UTC)
+
+
+def test_the_github_link_points_to_the_public_repository() -> None:
+    assert messages.GITHUB_URL == "https://github.com/Roy-Tapas/lifesci-research-assistant"

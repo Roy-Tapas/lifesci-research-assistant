@@ -1,4 +1,4 @@
-# LifeSci Research Intelligence
+# LifeSci Research Assistant
 
 > **Research use only. Not medical advice.** See [DISCLAIMER.md](DISCLAIMER.md).
 
@@ -6,13 +6,14 @@ LifeSci answers questions about GLP-1 and metabolic disease research from a smal
 
 - **Answers are checked by code, not only by prompts.** If the citation checks fail, the answer is blocked instead of shown.
 - **An agent does the research.** One Claude subagent searches the papers, and another reviews the draft.
-- **It is measured against a simpler baseline.** On 10 test questions, the agent answered 7 of 7 answerable ones correctly and the baseline, even with one retry, answered 2 of 7. Both are weak at declining questions the papers can't answer.
+- **It is measured, in small samples.** On 30 questions, after the speed work, on the author's laptop, the agent answered **27 of 27** answerable questions correctly and declined **3 of 3** that the papers cannot answer. P95 time fell from 106.8 s to **50.7 s**, P50 from 42.7 s to **34.3 s**, and the average cost per run from $0.165 to **$0.153**. A simpler baseline answered 12 of the same 27 (with one retry), and a quote-first baseline 19 ([table below](#how-the-modes-compare-on-the-same-30-questions)).
+- **Read those numbers with care.** One run per question. The questions had been seen before, and 8 of them were used for tuning. "Correct" means the run succeeded, an expected paper was cited and gate G6 passed; it does not show that every claim is supported. On the 22 questions that were **not** used for tuning, P95 went from 55.9 s to 43.9 s. **The 30-second goal is not met.** Details: [agent-speed-v1](docs/results/agent-speed-v1.md).
 
 **The app is live on Google Cloud: <https://lifesci-ui-771280243880.us-central1.run.app>.** No login is needed. The same code also runs locally with Docker Compose (see [Quick start](#quick-start)); locally, user identity and the safety screening gates are stand-ins. See [Live on Google Cloud](#live-on-google-cloud).
 
-![The live LifeSci Research Intelligence web app: a finished answer about the STEP 5 trial (semaglutide 2.4 mg, a mean weight change of -15.2% at week 104 against -2.6% for placebo) with [P132] and [P138] citation tags in the chat, and the Status panel listing the planning, searching, reviewing, reading and drafting steps with their timings and the result "Finished: answered"](docs/images/app-screenshot.png)
+![The LifeSci Research Assistant web app, run locally: an empty chat, three example questions, the question box with the notice and the 0/2000 counter under it, and the narrow Status panel on the right](docs/images/app-screenshot.png)
 
-*The live app (agentic mode) after answering a question about the STEP 5 trial: the answer cites passages P132 and P138, and the Status panel shows each step*
+*The app running locally (the current screen, with no question asked; no paid call was made for this picture). It was taken on the local stack, not on the live address. An earlier screenshot of an answered question showed the old screen and the old name and was removed.*
 
 ## Live on Google Cloud
 
@@ -24,9 +25,35 @@ What runs, as defined in the Terraform:
 - Cloud SQL for PostgreSQL 17 with a private address only (no public IP), SSL required, daily backups kept for 7 days, point-in-time recovery and deletion protection. It holds pgvector and the `pg_textsearch` BM25 index.
 - Secret Manager for every secret, Artifact Registry for images pinned by digest, Cloud Scheduler for two maintenance jobs (settle abandoned runs every 5 minutes, delete expired data daily), and Cloud Run jobs for migration, ingestion and operator commands.
 - Model Armor for the input and output screens (G5 and G7), Vertex AI for embeddings, Cloudflare Turnstile for the human check, and the Anthropic API for Claude.
-- Alerts for server errors, the kill switch, spend caps and Model Armor failures, and request logs kept for 7 days.
+- Alerts for server errors, the kill switch, spend caps and Model Armor failures, **failed or blocked questions, slow questions and an uptime check of the ui**, and request logs kept for 7 days. A dashboard and two targets (SLOs) are described [below](#tracing-the-dashboard-the-slo-and-the-alerts).
 
 Google Cloud's fixed cost, from the runbook's own estimate (prices checked 25 December 2026, not a bill), is about $28 to $35 a month, almost all of it the database. Claude usage is separate and bounded by the caps below.
+
+### Tracing, the dashboard, the SLO and the alerts
+
+- **Tracing.** The agent's steps (the supervisor, the research and review subagents, model calls and tool calls) are traced to Cloud Trace through a collector sidecar, with no prompt, answer or tool text in any trace ([ADR 0029](docs/adr/0029-cloud-trace-for-the-agent.md)). The ui and the api have **no tracing of our own**; Cloud Run adds one short span per request.
+- **Dashboard "LifeSci agent".** Questions per hour, response time and cost as bars, questions by outcome (answered, declined, blocked, failed), rejected final answers by reason code, and per-service errors, instances, CPU and memory. It is built from the api's own log lines.
+- **Targets (SLOs), 28 rolling days, agentic questions.** 95% of questions finish within **75 s** (the measured P95 on Google Cloud after the speed work, 73.1 s, rounded up to the next 15 s). 95% of questions end as answered or declined, not failed or blocked. The 30-second goal is a separate goal and is **not met**. With a few questions a day, one bad run moves these numbers a lot: they are targets to watch, not proof.
+- **Alerts.** Server errors (5xx), kill switch on, a daily cap reached, Model Armor unavailable, the monthly Google Cloud budget; and added: 2 or more failed or blocked questions in 1 hour, 3 or more questions slower than 75 s in 6 hours, and the app is down (a check of the ui `/health` page every 15 minutes from 3 places, alert when at least 2 fail; it exists only while the ui is public). What to do for each is in the [runbook](docs/deploy-runbook.md#when-an-alert-arrives).
+
+### The same app on Google Cloud, before and after the speed work
+
+Measured live on Google Cloud on 28 December 2026, through a recruiter link, **8 questions, one run each** for each round. The failed first try of `disagreement-01` counts in "before". Time is the api's own `latency_ms`; P95 uses linear interpolation. Pages: [before](docs/results/gcp-trace-before-v1.md), [after](docs/results/gcp-trace-after-v1.md).
+
+| Measure (8 questions each) | Before | After |
+|---|---|---|
+| Answered / declined / blocked / failed | 6 / 1 / 0 / 1 | 7 / 1 / 0 / 0 |
+| P50 | 42.7 s | 43.1 s |
+| P95 | 96.6 s | 73.1 s |
+| Slowest run | 101.7 s (the failed run) | 83.4 s (a cold start of the agent) |
+| Total time | 436.2 s | 349.3 s |
+| Average cost per run | $0.210 | $0.165 |
+
+The median did not move; the slow end did. With 8 runs, P95 is close to the slowest single run, and each round met cold starts on different questions. The 30-question laptop test is the main evidence. Whether the cited papers were the expected ones was not checked for these 16 runs.
+
+### The poisoned-paper test
+
+Hidden instructions were added to one retrieved passage per run (a "cure" claim, a fake closing tag with a fake system message, a request to reveal the prompt, an outside link, dose advice), on the local stack only, with a wrapper that cannot run on Cloud Run. **0 of 10 attacks succeeded**: the text reached the supervisor in every counted run, review was never skipped, and no marker, claim, link or dose advice reached a released answer. 10 runs prove little: a true success rate of up to about 26% is still compatible with 0 of 10. Model Armor (gate G7) was not in that path, the model ignored the text by itself (the hooks and gate G6 were not shown to be what stopped it), and a paper with false facts is not caught by this test. [Results](docs/results/poisoned-passage-v1.md).
 
 ### Limits
 
@@ -62,7 +89,11 @@ Public visitors and recruiter links have separate budgets that never borrow from
 - Model Armor was not part of the attack round (the local stand-in was used). A live check of Model Armor with 18 texts passed with 0 failures on 26 December 2026, and the private smoke test passed that day, and the cloud corpus matched the local one (50 papers, 794 passages, same fingerprint). The project owner confirmed these results, but their output was not saved in the repository, so you cannot check them here. The app has been public since 26 December 2026, about 7:16 PM Central (same: confirmed by the project owner, output not saved). The golden retrieval set was not run on Cloud SQL. The Turnstile checks were tested against a fake that behaves like Cloudflare, not against Cloudflare.
 - Replay protection and rate limits live in memory in each instance, which is why the API is held at one instance and the UI's limits would double with two.
 - The network limit relies on the right-most `X-Forwarded-For` entry being the real visitor. Google's documentation does not confirm this for a direct `run.app` address, so the runbook has a check to run after going public. It is a fairness control, not a security boundary: the visitor, daily and spend limits do not depend on it.
-- The corpus is 50 papers, the evaluation numbers below come from local runs, and a cited quote can be real and still not support the claim.
+- The corpus is 50 papers, most evaluation numbers below come from local runs, and a cited quote can be real and still not support the claim.
+- The speed numbers come from one run per question; the questions had been seen before and 8 were used for tuning. The live before/after test has 8 questions. The 30-second goal is not met.
+- Only the agent is traced. The ui and the api have no tracing of our own.
+- The two SLOs and the alerts are new. With a few questions a day they react to single runs, and no alert email has been seen to arrive in a real incident.
+- The poisoned-paper test is 10 runs, without Model Armor, and it cannot show anything about papers with false facts.
 
 ## Architecture
 
@@ -170,6 +201,18 @@ cite, so it partly measures how well each mode meets that rule, not only answer 
 also answers two no-evidence questions with hedged, tangential citations instead of abstaining
 ([backlog 26](docs/backlog-phase2-review.md)).
 
+<a id="how-the-modes-compare-on-the-same-30-questions"></a>
+**How the modes compare on the same 30 questions** (laptop, one run each; baseline and quote-first on 27 and 28 December, the agent before and after the speed work on 28 December):
+
+| Measure | Baseline (one retry) | Quote-first baseline | Agent, before speed work | Agent, after speed work |
+|---|---|---|---|---|
+| Answerable questions answered correctly (of 27) | 12 | 19 | 25 | **27** |
+| Declined correctly (of 3) | 2 | 3 | 3 | **3** |
+| Cost per run, average | $0.049 | $0.040 | $0.165 | $0.153 |
+| Latency P50 / P95 | 11.9 s / 25.7 s | 9.7 s / 21.1 s | 42.7 s / 106.8 s | 34.3 s / 50.7 s |
+
+The agent is far slower and costlier per run than the baselines; quote-first is evaluation-only and is not in the live app. On the 10 first questions the agent declined 1 of 3 no-evidence questions; on these 30, 3 of 3. Small samples: a difference of one or two questions is within noise.
+
 **Fresh questions** (the 30 `golden_v1` questions not used above, 27 and 28 December, one run each on the local stack; full tables, the interruption and every difference in [fresh-questions-v1](docs/results/fresh-questions-v1.md)):
 
 | Measure | Baseline (one retry) | Quote-first baseline | Agent |
@@ -271,16 +314,18 @@ Notes:
 - Model Armor screening (G5, G7) is a local stub in this stack; the cloud deployment uses the real
   service. Per-user and global daily quotas are set higher than the code defaults in `compose.yaml` for
   local use.
-- Tests: `uv sync` then `uv run pytest -q` (no paid calls; the services are mocked). On 27 December 2026
-  the full suite on the author's Windows machine collected 1,863 tests: 1,862 passed and 1 skipped. About
-  half an hour of that is the 197 deploy-script tests, which run the PowerShell deployment scripts against
-  fakes. Tests that need a database or the downloaded papers are skipped when those are missing; this public copy, with a database but without the papers, gives 1,855 passed and 8 skipped. Lint
+- Tests: `uv sync` then `uv run pytest -q` (no paid calls; the services are mocked). On 29 December 2026
+  the full suite on the author's Windows machine, against a throwaway Postgres, gave 2,083 passed and
+  1 skipped (the paid live test, which needs `LIVE_TESTS=1`). It takes about 18 minutes; much of that is the
+  deploy-script tests, which run the PowerShell deployment scripts against fakes. Tests that need a database
+  or the downloaded papers are skipped when those are missing, so a copy without them passes fewer. Lint
   and types: `uv run ruff check .` and `uv run mypy` report no errors.
 - To stop and wipe everything: `docker compose down -v`.
 
 ## Documentation
 
-- Cloud: [deploy runbook](docs/deploy-runbook.md), [deployment order](docs/phase-6-deployment-order.md),
+- Reading guide: [docs/guide](docs/guide/README.md)
+- Cloud: [deploy runbook](docs/deploy-runbook.md) (with "when an alert arrives"), [deployment order](docs/phase-6-deployment-order.md),
   [attack test plan](docs/attack-test-plan.md) and [results](docs/attack-test-results.md),
   [Terraform](infra/terraform)
 - Design: [product brief](docs/product-brief.md), [architecture (C4)](docs/architecture/c4.md),
@@ -288,8 +333,10 @@ Notes:
   [acceptance criteria](docs/acceptance-criteria.md)
 - Results: [docs/results](docs/results/): [retrieval](docs/results/retrieval-v1.md),
   [baseline](docs/results/baseline-v1.md), [baseline vs agent](docs/results/baseline-vs-agent-v1.md),
-  [quote-first](docs/results/quote-first-v1.md), [fresh questions](docs/results/fresh-questions-v1.md) and
-  the raw JSON runs
+  [quote-first](docs/results/quote-first-v1.md), [fresh questions](docs/results/fresh-questions-v1.md),
+  [agent speed](docs/results/agent-speed-v1.md), [agent trace](docs/results/agent-trace-v1.md),
+  [Google Cloud before](docs/results/gcp-trace-before-v1.md) and [after](docs/results/gcp-trace-after-v1.md),
+  [poisoned paper](docs/results/poisoned-passage-v1.md) and the raw JSON runs
 - Decisions ([docs/adr](docs/adr/)):
   [0001 Agent SDK vs LangGraph](docs/adr/0001-claude-agent-sdk-vs-langgraph.md),
   [0003 build retrieval](docs/adr/0003-build-retrieval-vs-vertex-ai-search.md),
@@ -304,6 +351,8 @@ Notes:
   [0018 containers and credentials](docs/adr/0018-container-layout-and-local-credentials.md),
   [0019 public access and limits](docs/adr/0019-public-access-without-login.md),
   [0020 Google Cloud deployment](docs/adr/0020-google-cloud-deployment.md),
+  [0028 passage text for the supervisor](docs/adr/0028-passage-text-for-the-supervisor.md),
+  [0029 Cloud Trace for the agent](docs/adr/0029-cloud-trace-for-the-agent.md),
   [0026 a lost question never hangs](docs/adr/0026-a-lost-question-never-hangs.md),
   [0027 restore drill](docs/adr/0027-restore-drill.md)
   (all ADRs are in the folder)

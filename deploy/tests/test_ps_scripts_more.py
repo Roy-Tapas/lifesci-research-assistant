@@ -109,6 +109,35 @@ def test_04_pins_five_digests_and_records_the_release(sb):
     assert sb.called("gitleaks") and sb.called("docker", "push")
 
 
+def test_04_only_builds_the_named_images_and_keeps_the_other_pins(sb):
+    sb.pin_images()
+    before = pushed(sb)
+    r = sb.run("04-build-push.ps1", args={"SkipScan": True, "Only": "agent,api"})
+    assert r.rc == 0, r.text
+    after = pushed(sb)
+    assert set(after) == {"api", "ui", "agent", "mcp", "ingestion"}
+    for kept in ("ui", "mcp", "ingestion"):
+        assert after[kept] == before[kept]  # the exact live digest, not a rebuild
+    built = {
+        c["argv"][c["argv"].index("-f") + 1].replace("\\", "/").split("/")[-1]
+        for c in sb.calls()
+        if c["tool"] == "docker" and "build" in c["argv"] and "--platform" in c["argv"]
+    }
+    assert built == {"agent.Dockerfile", "api.Dockerfile"}
+    record = next((sb.tf / "releases").glob("r*.json"))
+    assert (
+        json.loads(record.read_text())["images"] == after
+    )  # a full record, so rollback works
+
+
+def test_04_only_refuses_an_unknown_name_and_a_missing_pin_file(sb):
+    r = sb.run("04-build-push.ps1", args={"SkipScan": True, "Only": "agent,db"})
+    assert r.rc == 1 and "unknown image 'db'" in r.out
+    r = sb.run("04-build-push.ps1", args={"SkipScan": True, "Only": "agent"})
+    assert r.rc == 1 and "Build all five first" in r.out
+    assert not (sb.tf / "releases").exists()
+
+
 @pytest.mark.parametrize(
     "mode,message",
     [
@@ -275,6 +304,32 @@ def test_06_smoke_test_with_and_without_failures(sb):
     sb.add_scenario(uv_exit=0, tf_outputs={"service_urls": {"ui": "x"}})
     r = sb.run("06-smoke-test.ps1")
     assert r.rc == 1 and "no 'api' address" in r.out
+
+
+def test_06_smoke_test_waits_for_a_cold_agent_ready_and_passes(sb):
+    """A cold mcp instance needs about 11 s: the agent's first /ready answers 503, then 200."""
+    sb.google.ready_failures["agent"] = 2
+    sb.extra_env.update(SMOKE_READY_WAIT_SECONDS="30", SMOKE_READY_DELAY_SECONDS="1")
+    r = sb.run("06-smoke-test.ps1")
+    assert r.rc == 0 and "Private smoke test passed" in r.out, r.text
+    assert "agent/ready -> 200" in r.out and "Trying again" in r.out
+    assert sb.google.ready_calls["agent"] == 3  # two refusals, then the pass: no extra calls
+
+
+def test_06_smoke_test_still_fails_when_agent_ready_never_comes(sb):
+    sb.google.ready_failures["agent"] = 1000
+    sb.extra_env.update(SMOKE_READY_WAIT_SECONDS="3", SMOKE_READY_DELAY_SECONDS="1")
+    r = sb.run("06-smoke-test.ps1")
+    assert r.rc == 1 and "FAIL: agent/ready -> 503" in r.out, r.text
+    assert 2 <= sb.google.ready_calls["agent"] <= 4  # retried only inside its own limit
+
+
+def test_06_smoke_test_retries_only_the_agent_ready_check(sb):
+    sb.google.ready_failures["api"] = 1000
+    sb.extra_env.update(SMOKE_READY_WAIT_SECONDS="3", SMOKE_READY_DELAY_SECONDS="1")
+    r = sb.run("06-smoke-test.ps1")
+    assert r.rc == 1 and "FAIL: api/ready -> 503" in r.out
+    assert sb.google.ready_calls["api"] == 1  # asked once, as before
 
 
 # ------------------------------------------------------------------ rollback, go-public, pause, teardown
@@ -647,9 +702,14 @@ def test_06_smoke_test_when_the_ui_is_public_only_the_ui_answers_anonymously(sb)
     r = sb.run("06-smoke-test.ps1")
     assert r.rc == 0, r.text
     assert "The ui is PUBLIC" in r.out and "ui without a token -> 200" in r.out
-    assert "api without a token -> 403" in r.out and "mcp without a token -> 403" in r.out
+    assert (
+        "api without a token -> 403" in r.out and "mcp without a token -> 403" in r.out
+    )
     assert "lifesci-ui is open to everyone" in r.out
-    assert "Smoke test passed. The ui is public; the api, agent and mcp still refuse" in r.out
+    assert (
+        "Smoke test passed. The ui is public; the api, agent and mcp still refuse"
+        in r.out
+    )
 
 
 def test_06_smoke_test_private_still_expects_everyone_refused(sb):
@@ -670,7 +730,9 @@ def test_06_smoke_test_fails_when_anything_but_the_ui_is_public(sb, leaky):
 
 
 def test_06_smoke_test_fails_when_the_ui_is_listed_public_but_does_not_answer(sb):
-    sb.add_scenario(iam_public=["ui"])  # the list says public, the address still says 403
+    sb.add_scenario(
+        iam_public=["ui"]
+    )  # the list says public, the address still says 403
     r = sb.run("06-smoke-test.ps1")
     assert r.rc == 1 and "FAIL: ui without a token -> 403" in r.out
 
@@ -703,12 +765,26 @@ def test_run_ingest_synonyms_only_replaces_the_job_arguments_and_reads_no_corpus
     with_jobs(sb, "migrate", "ingest")
     sb.google.add_versions("ingest-database-url", ["ENABLED"])
     sb.add_scenario(checksums_exists=False)  # the corpus is not needed for synonyms
-    wrong = sb.run("run-job.ps1", args={"Name": "ingest", "SynonymsOnly": True}, answers=["INGEST"])
-    assert wrong.rc == 0 and "Cancelled" in wrong.out and not sb.called("gcloud", "execute")
-    r = sb.run("run-job.ps1", args={"Name": "ingest", "SynonymsOnly": True}, answers=["SYNONYMS"])
+    wrong = sb.run(
+        "run-job.ps1", args={"Name": "ingest", "SynonymsOnly": True}, answers=["INGEST"]
+    )
+    assert (
+        wrong.rc == 0
+        and "Cancelled" in wrong.out
+        and not sb.called("gcloud", "execute")
+    )
+    r = sb.run(
+        "run-job.ps1",
+        args={"Name": "ingest", "SynonymsOnly": True},
+        answers=["SYNONYMS"],
+    )
     assert r.rc == 0, r.text
     assert "under one cent" in r.out and "No Vertex AI call" in r.out
-    (call,) = [c["argv"] for c in sb.calls() if c["tool"] == "gcloud" and "execute" in c["argv"]]
+    (call,) = [
+        c["argv"]
+        for c in sb.calls()
+        if c["tool"] == "gcloud" and "execute" in c["argv"]
+    ]
     assert "--args=python -m ingestion.pipeline --no-migrate --synonyms-only" in call
     assert not sb.called("gcloud", "storage")  # no bucket look-up
 

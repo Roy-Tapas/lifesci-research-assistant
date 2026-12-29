@@ -87,7 +87,7 @@ def check(browser, origin: str, out: Path) -> list[str]:  # type: ignore[no-unty
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--channel", default="chrome")
-    parser.add_argument("--out", default=r"C:\AI\LifeSci_screens")
+    parser.add_argument("--out", default=r"screens")
     args = parser.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

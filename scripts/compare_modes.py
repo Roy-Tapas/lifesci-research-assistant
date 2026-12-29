@@ -29,6 +29,7 @@ from evals.compare import (
     RETRY_VARIANTS,
     SELECTION,
     Mode,
+    RawSaver,
     RunRecord,
     Variant,
     agent_variant_problem,
@@ -38,7 +39,6 @@ from evals.compare import (
     mix_of,
     parse_g6_reasons,
     parse_usage_row,
-    raw_payload,
     render_report,
     run_comparison,
     select_questions,
@@ -159,15 +159,9 @@ def write_report(
     )
 
 
-def save_raw(
-    records: list[RunRecord], stopped: str | None, generated: str, label: str = ""
-) -> Path:
+def raw_path(label: str = "") -> Path:
     stem = f"compare-{label}-" if label else "compare-"
-    raw = RESULTS / f"{stem}{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
-    raw.write_text(
-        json.dumps(raw_payload(records, stopped, generated), indent=2), encoding="utf-8"
-    )
-    return raw
+    return RESULTS / f"{stem}{datetime.now(UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
 
 
 def main() -> int:
@@ -275,7 +269,11 @@ def main() -> int:
             print(f"API not ready ({ready.status_code}); start the Compose stack first")
             return 1
 
+        generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+        saver = RawSaver(raw_path(args.label), generated)
+
         def progress(r: RunRecord) -> None:
+            saver.add(r)  # the raw JSON is on disk after every question
             print(
                 f"{r.question_id:<15} {variant_of(r):<14} {r.outcome:<10} cites={r.citation_count} "
                 f"correct={r.correct} cost=${r.est_cost_usd:.4f} {r.latency_s:.1f}s turns={r.turns}",
@@ -292,8 +290,8 @@ def main() -> int:
             g6_lookup,
             variants,
         )
-    generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
-    raw = save_raw(records, stopped, generated, args.label)
+    saver.save(stopped)
+    raw = saver.path
     if not args.no_report:
         earlier, names = load_records(args.earlier)
         write_report(

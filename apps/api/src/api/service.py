@@ -8,6 +8,7 @@ G2, G3 kill switch, then claim; the claim holder runs the agent and applies G6 a
 import asyncio
 import logging
 from collections.abc import AsyncGenerator, AsyncIterator
+from datetime import UTC, datetime
 from uuid import UUID
 
 from core.contracts import (
@@ -172,6 +173,13 @@ def error_event(run_id: UUID, seq: int) -> RunEvent:
     return RunEvent(run_id=run_id, seq=seq, type="error")
 
 
+def elapsed_ms(started_at: datetime | None) -> int:
+    """Milliseconds from the run's started_at to now, measured in the api. 0 if it was never set."""
+    if started_at is None:
+        return 0
+    return max(0, int((datetime.now(UTC) - started_at).total_seconds() * 1000))
+
+
 async def execute_run(
     deps: Deps, claim: Claim, user_id: str, after_seq: int = -1
 ) -> AsyncIterator[RunEvent]:
@@ -186,6 +194,7 @@ async def execute_run(
             yield old
     next_seq = stored[-1].seq + 1 if stored else 0
     deadline = loop.time() + settings.deadline_seconds
+    run_cost = run.est_cost_usd  # the run's total so far (earlier attempts included)
     result: ResearchResult | None = None
     try:
         context = (
@@ -217,6 +226,7 @@ async def execute_run(
                     updated = await deps.runs.add_usage(
                         run_id, token, event.tokens, event.est_cost_usd
                     )
+                    run_cost = updated.est_cost_usd
                     if budget_exceeded(updated, settings.limits):
                         raise BudgetExceededError
                 elif isinstance(event, DraftResult):
@@ -245,7 +255,15 @@ async def execute_run(
         result = result.model_copy(
             update={"refunded": bool(await deps.runs.was_refunded(run_id))}
         )
-    log.info("run finished", extra={"status": result.status.value})
+    log.info(
+        "run finished",
+        extra={
+            "status": result.status.value,
+            "mode": run.mode,
+            "latency_ms": elapsed_ms(run.started_at),
+            "cost_usd": round(float(run_cost), 6),
+        },
+    )
     yield RunEvent(run_id=run_id, seq=next_seq, type="final", result=result)
 
 

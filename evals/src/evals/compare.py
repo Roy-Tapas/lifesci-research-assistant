@@ -14,6 +14,7 @@ import uuid
 from collections.abc import Callable, Iterable, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Literal
 
 import httpx
@@ -412,6 +413,28 @@ def run_comparison(
             if progress:
                 progress(record)
     return records, None
+
+
+class RawSaver:
+    """Writes the raw JSON again after every record, so an interrupted run loses nothing."""
+
+    def __init__(self, path: Path, generated: str) -> None:
+        self.path = path
+        self.generated = generated
+        self.records: list[RunRecord] = []
+
+    def save(self, stopped: str | None) -> None:
+        # "generated" is the time of this save, so that after the last save it is the end of the run
+        # (trace_report.py searches the 24 hours up to it).
+        self.generated = datetime.now(UTC).strftime("%Y-%m-%d %H:%M UTC")
+        self.path.write_text(
+            json.dumps(raw_payload(self.records, stopped, self.generated), indent=2),
+            encoding="utf-8",
+        )
+
+    def add(self, record: RunRecord) -> None:
+        self.records.append(record)
+        self.save("interrupted: run not finished")
 
 
 def percentile(values: Sequence[float], p: float) -> float:

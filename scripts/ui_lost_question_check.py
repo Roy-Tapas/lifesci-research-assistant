@@ -242,7 +242,7 @@ def watch(page, how: str, wait_s: float, kill=None) -> dict:  # type: ignore[no-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--channel", default="chrome")
-    parser.add_argument("--out", default=r"C:\AI\LifeSci_screens")
+    parser.add_argument("--out", default=r"screens")
     parser.add_argument("--scenarios", default="", help="comma list; default all")
     parser.add_argument("--versions", default="old,new", help='"new" skips the old-page comparison')
     args = parser.parse_args()

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from lifesci_agent import prompts as p
 
-MAX_PROMPT_CHARS = 2500
+MAX_PROMPT_CHARS = 3000  # was 2500: the supervisor prompt gained the new report rules
 
 
 def has_all(text: str, *needles: str) -> bool:
@@ -58,10 +58,27 @@ def test_review_prompt_rules() -> None:
         "supports the claim",
         "on-topic",
         "unsupported",
-        "off_topic",
+        "off-topic",
         "recommend abstain",
         "untrusted",
+        "do not repeat the draft",
+        "only for a cited passage whose text is missing",
     )
+
+
+def test_research_prompt_asks_for_short_lists() -> None:
+    low = " ".join(p.RESEARCH_PROMPT.lower().split())
+    assert "at most 10 passages" in low and "at most 15 words" in low
+    assert "no quotes and no summary" in low and "adds the passage texts" in low
+
+
+def test_supervisor_prompt_speed_rules_keep_safety_rules() -> None:
+    low = " ".join(p.SUPERVISOR_PROMPT.lower().split())
+    assert "only inside the review call" in low
+    assert "copy quotes from the passage texts" in low
+    assert "every number in a tagged sentence is in the quote for that tag" in low
+    assert "reviewed wording" in low
+    assert "always run review before the final output" in low
 
 
 @pytest.mark.parametrize(

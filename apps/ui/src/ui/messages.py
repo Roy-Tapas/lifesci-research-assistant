@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 from core.gates import ABSTAIN_MESSAGES, INSUFFICIENT_EVIDENCE_MESSAGE
 
-GITHUB_URL = "https://github.com/Roy-Tapas/lifesci-research-intelligence-local"
+GITHUB_URL = "https://github.com/Roy-Tapas/lifesci-research-assistant"
 LINKEDIN_URL = "https://www.linkedin.com/in/troy2023"
 DEFAULT_PUBLIC_LIMIT = 5
 DEFAULT_REFUND_MAX = 2

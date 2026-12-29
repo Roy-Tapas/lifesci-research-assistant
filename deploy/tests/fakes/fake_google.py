@@ -37,6 +37,8 @@ class FakeGoogle:
         self.op_polls = 0
         self.public_services: set[str] = set()  # services the health URL answers without a login
         self.op_error = False
+        self.ready_failures: dict[str, int] = {}  # service -> /ready answers 503 this many times first
+        self.ready_calls: dict[str, int] = {}
         self.faults: list[dict] = []
         self.requests.clear()
         self.killed_hold = threading.Event()
@@ -156,6 +158,13 @@ class FakeGoogle:
                 if path.startswith("/svc/"):  # service health URLs for 06
                     authed = self.headers.get("Authorization", "").startswith("Bearer ")
                     service = path.split("/")[2]
+                    left = outer.ready_failures.get(service, 0)
+                    if path.endswith("/ready") and left > 0:  # a cold instance still starting
+                        outer.ready_failures[service] = left - 1
+                        outer.ready_calls[service] = outer.ready_calls.get(service, 0) + 1
+                        return self._send(503, {})
+                    if path.endswith("/ready"):
+                        outer.ready_calls[service] = outer.ready_calls.get(service, 0) + 1
                     return self._send(
                         200 if authed or service in outer.public_services else 403, {}
                     )

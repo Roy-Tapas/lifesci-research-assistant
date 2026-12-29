@@ -147,3 +147,15 @@ resource "google_cloud_run_v2_job_iam_member" "scheduler" {
   role     = "roles/run.invoker"
   member   = "serviceAccount:${google_service_account.app["scheduler"].email}"
 }
+
+# Cloud Trace: the agent's service account may write trace spans and nothing else (the collector
+# sidecar sends them as this account). Only while var.agent_tracing is on.
+resource "google_project_iam_member" "agent_traces_writer" {
+  count = var.agent_tracing ? 1 : 0
+
+  project = var.project_id
+  role    = "roles/telemetry.tracesWriter"
+  member  = "serviceAccount:${google_service_account.app["agent"].email}"
+
+  depends_on = [google_project_service.apis]
+}

@@ -1,0 +1,16 @@
+# LOCAL CHECK ONLY. Runs the agent with the same OTEL variables as the cloud (infra/terraform
+# services.tf, agent_tracing) pointed at 127.0.0.1:4318, where the collector is started by hand
+# in the agent's network namespace, just as a Cloud Run sidecar shares its container's localhost.
+# See scripts/check_collector_export.py for the whole procedure. No OTEL_LOG_* variable here.
+#
+#   docker compose -f compose.yaml -f compose.collector-test.yaml up -d --build agent
+services:
+  agent:
+    environment:
+      CLAUDE_CODE_ENABLE_TELEMETRY: "1"
+      CLAUDE_CODE_ENHANCED_TELEMETRY_BETA: "1"
+      OTEL_TRACES_EXPORTER: otlp
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://127.0.0.1:4318
+      OTEL_TRACES_EXPORT_INTERVAL: "1000"
+      OTEL_SERVICE_NAME: lifesci-agent

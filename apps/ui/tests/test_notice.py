@@ -68,7 +68,7 @@ def test_the_button_looks_like_a_link_and_shows_keyboard_focus() -> None:
     assert "outline" in rule(".ls-about-btn:focus-visible")
     line = rule(".ls-about-line")
     # orange text only: no box, background, border, icon or bold; the size is unchanged
-    assert "font-size: 13px" in line
+    assert "font-size: 12px" in line
     for banned in ("background", "border", "font-weight", "box-shadow"):
         assert banned not in line and banned not in rule(".dark .ls-about-line")
     assert "font-weight" not in button and "bold" not in button
@@ -91,8 +91,9 @@ def test_the_page_script_toggles_with_aria_and_closes_on_escape_and_outside_clic
 
 
 def test_the_line_sits_under_the_question_box_and_the_chat_gets_the_space() -> None:
-    """Order in the page: chat, chips, question box, the line, then the counter row. The long block
-    that used to sit between the chat and the box (with its own max-height) is gone."""
+    """Order in the page: chat, chips, question box, then one row holding the notice line and the
+    counter at its right end, then the links. The long block that used to sit between the chat and
+    the box (with its own max-height) is gone."""
     import gradio as gr
     from ui.client import ApiClient
     from ui.identity import VisitorIdentity
@@ -100,8 +101,8 @@ def test_the_line_sits_under_the_question_box_and_the_chat_gets_the_space() -> N
     settings = UiSettings()
     demo = app.build_ui(ApiClient(settings), VisitorIdentity(settings))
     ids = [b.elem_id for b in demo.blocks.values() if getattr(b, "elem_id", None)]
-    order = [i for i in ids if i in ("ls-chat", "ls-chips", "ls-composer", "ls-notice", "ls-bar", "ls-footer")]
-    assert order == ["ls-chat", "ls-chips", "ls-composer", "ls-notice", "ls-bar", "ls-footer"]
+    order = [i for i in ids if i in ("ls-chat", "ls-chips", "ls-composer", "ls-bar", "ls-notice", "ls-count", "ls-footer")]
+    assert order == ["ls-chat", "ls-chips", "ls-composer", "ls-bar", "ls-notice", "ls-count", "ls-footer"]
     assert "max-height: 24vh" not in app.CSS and "ls-notice-text" not in app.CSS
     assert isinstance(demo, gr.Blocks)
 

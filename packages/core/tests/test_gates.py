@@ -128,8 +128,12 @@ def test_each_abstain_code_gets_its_fixed_text(code: str) -> None:
     assert abstain_message(code) == EXPECTED_TEXT[code]
 
 
-@pytest.mark.parametrize("code", [None, "", "made_up", "OFF_TOPIC", "off_topic ", "x" * 64])
-def test_unknown_or_missing_abstain_code_is_not_enough_evidence(code: str | None) -> None:
+@pytest.mark.parametrize(
+    "code", [None, "", "made_up", "OFF_TOPIC", "off_topic ", "x" * 64]
+)
+def test_unknown_or_missing_abstain_code_is_not_enough_evidence(
+    code: str | None,
+) -> None:
     assert abstain_code_of(code) is AbstainCode.NOT_ENOUGH_EVIDENCE
     d = draft(answer="Model words").model_copy(update={"abstain_code": code})
     assert check_citations(d, SOURCES).answer == INSUFFICIENT_EVIDENCE_MESSAGE
@@ -483,3 +487,43 @@ def test_numbers_in_a_sentence_with_two_tags_may_come_from_either_quote() -> Non
 
 def test_a_sentence_without_numbers_needs_only_a_long_enough_quote() -> None:
     assert quote_support_problems("Weight fell on semaglutide [P7].", [(7, LONG)]) == []
+
+
+# --- number_failures: the reason behind number_not_in_quote -----------------------------------
+
+P_TEXT = "Weight fell by 1.2 kg and 15.2% overall in the treated group over 68 weeks."
+P_QUOTE = "Weight fell by 15.2% overall in the treated group over 68 weeks."
+
+
+def test_number_failures_say_which_tagged_passage_has_the_number() -> None:
+    from core.gates import number_failures
+
+    answer = "Weight fell by 1.2 kg [P606]."
+    quotes = [(606, P_QUOTE)]
+    assert quote_support_problems(answer, quotes) == [("number_not_in_quote", 606)]
+    [failure] = number_failures(answer, quotes, {606: P_TEXT})
+    assert (failure.number, failure.tags, failure.in_passages) == ("1.2", [606], [606])
+
+
+def test_number_failures_say_when_no_tagged_passage_has_it() -> None:
+    from core.gates import number_failures
+
+    answer = "Weight fell by 9.9 kg [P606] [P7]."
+    quotes = [(606, P_QUOTE), (7, LONG)]
+    [failure] = number_failures(answer, quotes, {606: P_TEXT})  # P7: text not seen
+    assert (failure.number, failure.tags, failure.in_passages) == ("9.9", [7, 606], [])
+
+
+def test_number_failures_agree_with_the_gate() -> None:
+    from core.gates import number_failures
+
+    ok = "Weight fell by 15.2% [P606]."
+    assert quote_support_problems(ok, [(606, P_QUOTE)]) == []
+    assert number_failures(ok, [(606, P_QUOTE)], {606: P_TEXT}) == []
+    two = "Fell by 1.2 kg [P606]. Rose by 3.3 kg [P606]."
+    assert [
+        f.number for f in number_failures(two, [(606, P_QUOTE)], {606: P_TEXT})
+    ] == [
+        "1.2",
+        "3.3",
+    ]

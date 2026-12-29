@@ -7,7 +7,7 @@ a long unbroken line that wraps:
   - Enter sends, Shift+Enter makes a new line, the box is disabled while the question runs;
   - a question sent before the human check finishes is held ("Checking you're a person...") and
     goes when the check passes.
-Saves screenshots to --out (default C:\\AI\\LifeSci_screens).
+Saves screenshots to --out (default screens).
 
 Run:  uv run --with playwright python scripts/ui_send_button_check.py [--channel chrome|msedge]
 Exit code 0 means every check passed.
@@ -160,7 +160,7 @@ def check_hold(browser, origin: str, out: Path) -> list[str]:  # type: ignore[no
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--channel", default="chrome")
-    parser.add_argument("--out", default=r"C:\AI\LifeSci_screens")
+    parser.add_argument("--out", default=r"screens")
     args = parser.parse_args()
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

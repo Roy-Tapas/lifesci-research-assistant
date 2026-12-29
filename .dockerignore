@@ -53,3 +53,7 @@ backups
 **/.terraform
 infra/terraform/.terraform
 infra/terraform/releases
+
+# Evaluation-only poisoned-passage test: never into an image
+evals/poison
+**/evals/poison

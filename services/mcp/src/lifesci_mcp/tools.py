@@ -45,7 +45,9 @@ def _validate[M: Contract](model: type[M], **values: Any) -> M:
 
 def build_server(connect: Connect, embed: search.Embed | None = None) -> MCPServer:
     """An MCP server whose tools read through ``connect()``, one connection per call."""
-    server = MCPServer("lifesci-retrieval")
+    # subscriptions=False: no "subscriptions/listen" stream. Cloud Run would hold that request open
+    # for five minutes on every run, and nothing here ever pushes a change to a client.
+    server = MCPServer("lifesci-retrieval", subscriptions=False)
 
     async def run[T](work: Callable[[psycopg.Connection], T]) -> T:
         def job() -> T:

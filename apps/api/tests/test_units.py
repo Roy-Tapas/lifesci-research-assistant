@@ -219,6 +219,38 @@ def test_map_line_drops_unknown_tools_and_subagent_markers() -> None:
         assert map_line(obj, None) == ([], None)
 
 
+def review_start() -> dict[str, str]:
+    return {"type": "progress", "event": "subagent_start", "name": "review"}
+
+
+def test_review_start_shows_reviewing_once_even_with_validate_citation() -> None:
+    events, stage = map_line(review_start(), Stage.SEARCHING)
+    assert events == [StageEvent(stage=Stage.REVIEWING)] and stage is Stage.REVIEWING
+    # a validate_citation call inside the same round adds a tool event but no second stage
+    events, stage = map_line(
+        {"type": "progress", "event": "tool", "name": "validate_citation"}, stage
+    )
+    assert [type(e) for e in events] == [ToolEvent] and stage is Stage.REVIEWING
+    # the generic marker from the SDK (no name) changes nothing
+    assert map_line({"type": "progress", "event": "subagent_start"}, stage) == ([], stage)
+
+
+def test_each_review_round_shows_reviewing_once() -> None:
+    _, stage = map_line(review_start(), Stage.SEARCHING)
+    events, stage = map_line({"type": "progress", "event": "subagent_stop"}, stage)
+    assert events == []
+    events, stage = map_line(review_start(), stage)  # round 2
+    assert events == [StageEvent(stage=Stage.REVIEWING)]
+
+
+def test_research_markers_and_other_names_do_not_show_reviewing() -> None:
+    for name in ("research", "Agent", "Task", None):
+        obj = {"type": "progress", "event": "subagent_start", "name": name}
+        assert map_line(obj, Stage.SEARCHING) == ([], Stage.SEARCHING)
+    stop, stage = map_line({"type": "progress", "event": "subagent_stop"}, Stage.SEARCHING)
+    assert stop == [] and stage is Stage.SEARCHING  # a research subagent ending keeps the stage
+
+
 def test_map_line_retrieved_result_and_errors() -> None:
     events, _ = map_line({"type": "retrieved", "passage_ids": [1, 2]}, None)
     assert events == [RetrievedEvent(passage_ids=[1, 2])]

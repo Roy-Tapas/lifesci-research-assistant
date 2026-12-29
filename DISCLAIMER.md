@@ -2,7 +2,7 @@
 
 **Research use only. Not medical advice.**
 
-LifeSci Research Intelligence is a research prototype. It retrieves and summarises passages from
+LifeSci Research Assistant is a research prototype. It retrieves and summarises passages from
 open-access scientific articles. It is not a medical device and it does not diagnose, treat or
 recommend treatment. Answers can be incomplete, out of date or wrong, even when they carry
 citations. Do not use this software to make decisions about the care of any person. Talk to a

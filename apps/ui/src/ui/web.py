@@ -88,19 +88,23 @@ CSP_DIRECTIVES = (
 )
 
 
-def head_html(settings: UiSettings) -> str:
-    """Scripts for the page head: redeem a recruiter key from the URL fragment, and show the
-    Turnstile widget when this browser has no human check yet. The key never goes in a request
-    URL: it is read from the fragment and sent in a POST body, then the address is cleaned."""
-    site_key = json.dumps(settings.turnstile_site_key or "")
-    turnstile = (
-        ""
-        if settings.local_mode
-        else _TURNSTILE_JS.replace("__SITE_KEY__", site_key)
+def turnstile_script(settings: UiSettings) -> str:
+    """The human-check script with the site key and the hold texts filled in (production only)."""
+    return (
+        _TURNSTILE_JS.replace(
+            "__SITE_KEY__", json.dumps(settings.turnstile_site_key or "")
+        )
         .replace("__WAIT_TEXT__", json.dumps(HOLD_WAIT_TEXT))
         .replace("__TIMEOUT_TEXT__", json.dumps(HOLD_TIMEOUT_TEXT))
         .replace("__TIMEOUT_MS__", str(HOLD_TIMEOUT_MS))
     )
+
+
+def head_html(settings: UiSettings) -> str:
+    """Scripts for the page head: redeem a recruiter key from the URL fragment, and show the
+    Turnstile widget when this browser has no human check yet. The key never goes in a request
+    URL: it is read from the fragment and sent in a POST body, then the address is cleaned."""
+    turnstile = "" if settings.local_mode else turnstile_script(settings)
     hold = _HOLD_JS if not settings.local_mode else ""
     # The pending script goes last: its click listener must run after the hold's, which may stop a
     # question that is not allowed to go yet.
@@ -124,6 +128,12 @@ _PAGE_STYLE = (
     "body:has(.sidebar:not(.open)) #ls-header .ls-bar-inner { padding-right: 56px !important; }"
     # on a phone the title row keeps more room for the (larger) button
     "@media (max-width: 600px) { body:has(.sidebar:not(.open)) #ls-header .ls-bar-inner { padding-right: 60px !important; } }"
+    # The human check (Cloudflare's box, 300x65, shown only when it needs a click) and its two notes
+    # stack at the top left of the chat area: below the header and the allowance line, away from the
+    # question box and links at the bottom and from the side panel on the right.
+    ".ls-human-box, .ls-human-note { position: fixed; left: 24px; max-width: min(360px, calc(100vw - 48px)); }"
+    ".ls-human-box { top: calc(var(--ls-header) + 56px); z-index: 99999; }"
+    ".ls-human-note { top: calc(var(--ls-header) + 130px); z-index: 99998; }"
     # the question and progress line the page shows before the server's first update (see
     # _PENDING_DOM_JS); the note is gray 7:1 on white and 9:1 in the dark theme
     ".ls-pending { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 8px 12px; }"
@@ -254,10 +264,13 @@ _PAGE_JS = """
 
 _REDEEM_JS = """
 (function () {
+  // window.lsRedeemed settles when the link has been redeemed (or at once when the address has no
+  // link). The human check waits for it, so /ui/state is read only after the link cookie is set.
+  window.lsRedeemed = Promise.resolve();
   var m = /^#k=([0-9a-f-]{36}\\.[A-Za-z0-9_-]{20,128})$/.exec(location.hash);
   if (!m) return;
   var clean = location.pathname + location.search;
-  fetch('/ui/redeem', {method: 'POST', credentials: 'same-origin',
+  window.lsRedeemed = fetch('/ui/redeem', {method: 'POST', credentials: 'same-origin',
     headers: {'Content-Type': 'application/json'}, body: JSON.stringify({key: m[1]})})
     .catch(function () {}).then(function () { history.replaceState(null, '', clean); });
 })();
@@ -500,14 +513,16 @@ _TURNSTILE_JS = """
 (function () {
   // A visible message when the human check cannot finish, so a failure is never silent. Only fixed
   // words and a short code are shown (the code is what the server logs, too).
+  var passed = false, widgetId = null, widgetBox = null;
   function fail(what, code) {
+    if (passed) return;  // a pass is final: a later widget event must not undo it
     var el = document.getElementById('ls-human-error');
     if (!el) {
       el = document.createElement('div');
       el.id = 'ls-human-error';
+      el.className = 'ls-human-note';
       el.setAttribute('role', 'alert');
-      el.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:99999;max-width:360px;' +
-        'padding:10px 14px;border-radius:8px;background:#fff3f0;color:#7a1f0e;' +
+      el.style.cssText = 'padding:10px 14px;border-radius:8px;background:#fff3f0;color:#7a1f0e;' +
         'border:1px solid #d9543a;font:14px/1.4 system-ui,sans-serif';
       document.body.appendChild(el);
     }
@@ -526,12 +541,12 @@ _TURNSTILE_JS = """
     if (!el) {
       el = document.createElement('div');
       el.id = 'ls-human-wait';
+      el.className = 'ls-human-note';
       el.setAttribute('role', 'status');
       document.body.appendChild(el);
     }
     var bad = kind === 'error';
-    el.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:99998;max-width:360px;' +
-      'padding:10px 14px;border-radius:8px;font:14px/1.4 system-ui,sans-serif;' +
+    el.style.cssText = 'padding:10px 14px;border-radius:8px;font:14px/1.4 system-ui,sans-serif;' +
       (bad ? 'background:#fff3f0;color:#7a1f0e;border:1px solid #d9543a'
            : 'background:#eef6f8;color:#0f4c5c;border:1px solid #7fb2bd');
     el.textContent = text;
@@ -554,12 +569,19 @@ _TURNSTILE_JS = """
     if (!(t instanceof Element) || !t.closest('#ls-composer .submit-button')) return;
     if (!hold.allow()) { e.preventDefault(); e.stopImmediatePropagation(); }
   }, true);
+  // After a pass the widget and its box go. The 24-hour cookie remembers the pass, and a token that
+  // expires later must not start a new check (the widget's timeout would show an error).
+  function removeWidget() {
+    try { if (widgetId !== null && window.turnstile) window.turnstile.remove(widgetId); } catch (e) {}
+    widgetId = null;
+    if (widgetBox) { widgetBox.remove(); widgetBox = null; }
+  }
   function send(token) {
     fetch('/ui/human', {method: 'POST', credentials: 'same-origin',
       headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token: token})})
       .then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (b) {
-          if (r.ok && b.ok) { clearFail(); hold.passed(); return; }
+          if (r.ok && b.ok) { clearFail(); passed = true; removeWidget(); hold.passed(); return; }
           var reason = String(b.reason || ('http-' + r.status)).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
           fail('server', reason);
         });
@@ -567,7 +589,10 @@ _TURNSTILE_JS = """
       .catch(function () { fail('network', 'fetch-failed'); });
   }
   function start() {
-    fetch('/ui/state', {credentials: 'same-origin'}).then(function (r) { return r.json(); })
+    // Wait for the recruiter link to be redeemed (it sets the cookie /ui/state reads).
+    (window.lsRedeemed || Promise.resolve())
+      .then(function () { return fetch('/ui/state', {credentials: 'same-origin'}); })
+      .then(function (r) { return r.json(); })
       .then(function (s) {
         if (s.human || s.link) { hold.passed(); return; }
         var s2 = document.createElement('script');
@@ -575,10 +600,12 @@ _TURNSTILE_JS = """
         s2.async = true;
         s2.onerror = function () { fail('widget', 'script-blocked'); };
         s2.onload = function () {
+          if (passed) return;
           var box = document.createElement('div');
-          box.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:99999';
+          box.className = 'ls-human-box';  // placed by the page style: clear of the panel text and the question box
           document.body.appendChild(box);
-          turnstile.render(box, {sitekey: __SITE_KEY__, appearance: 'interaction-only',
+          widgetBox = box;
+          widgetId = turnstile.render(box, {sitekey: __SITE_KEY__, appearance: 'interaction-only',
             callback: send,
             'error-callback': function (code) {
               fail('widget', String(code || 'error').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40));

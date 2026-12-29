@@ -1,0 +1,75 @@
+# Google-Built OpenTelemetry Collector, run as a sidecar of the agent service (services.tf).
+# TRACES ONLY. It listens on 127.0.0.1 inside the instance, keeps only an allow-list of attribute
+# names (no question, answer, search text, e-mail or account id can pass), and sends the spans to
+# Google Cloud Trace through the Telemetry API with the agent's own service account.
+# ${env:GCP_PROJECT_ID} is set by Terraform (a project id is not a secret).
+# This file is passed to the container as the environment variable COLLECTOR_CONFIG and read with
+# --config=env:COLLECTOR_CONFIG, so no secret or mounted file is needed (ADR 0029).
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  google_client_auth: {}
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 127.0.0.1:4318
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_percentage: 65
+    spike_limit_percentage: 20
+  redaction:
+    allow_all_keys: false
+    allowed_keys:
+      - run_id
+      - service.name
+      - span.type
+      - model
+      - effort
+      - agent_id
+      - parent_agent_id
+      - tool_name
+      - tool_use_id
+      - duration_ms
+      - ttft_ms
+      - input_tokens
+      - output_tokens
+      - cache_read_tokens
+      - cache_creation_tokens
+      - stop_reason
+      - attempt
+      - success
+      - status_code
+      - error_class
+      - decision
+      - source
+      - query_source_safe
+  # After redaction on purpose: redaction would remove this key.
+  resource:
+    attributes:
+      - key: gcp.project_id
+        value: ${env:GCP_PROJECT_ID}
+        action: upsert
+  batch:
+    timeout: 200ms
+
+exporters:
+  otlp_http:
+    endpoint: https://telemetry.googleapis.com
+    encoding: proto
+    auth:
+      authenticator: google_client_auth
+
+service:
+  extensions: [health_check, google_client_auth]
+  telemetry:
+    metrics:
+      level: none
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter, redaction, resource, batch]
+      exporters: [otlp_http]

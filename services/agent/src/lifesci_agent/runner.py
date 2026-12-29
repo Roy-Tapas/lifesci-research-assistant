@@ -27,7 +27,7 @@ from claude_agent_sdk import (
     query,
 )
 from core.contracts import Contract, DraftResult, RetrievedEvent, ToolName
-from core.logs import run_headers
+from core.logs import current_run_id, run_headers
 from pydantic import Field, ValidationError
 
 from lifesci_agent.agent_settings import AgentSettings
@@ -93,6 +93,16 @@ def build_options(
         ToolName.GET_RELATED_ARTICLES,
     )
     review_tools = _kb(ToolName.VALIDATE_CITATION, ToolName.GET_ARTICLE_SECTION)
+    env = {
+        "ANTHROPIC_API_KEY": settings.anthropic_api_key.get_secret_value(),
+        # AgentDefinition(background=False) is not enough: when the model leaves out
+        # run_in_background, the CLI can still run a subagent in the background.
+        "CLAUDE_CODE_DISABLE_BACKGROUND_TASKS": "1",
+    }
+    run_id = current_run_id()
+    if run_id:
+        # Lets one run be found in a local trace viewer. Inert unless telemetry is switched on.
+        env["OTEL_RESOURCE_ATTRIBUTES"] = f"run_id={run_id}"
     return ClaudeAgentOptions(
         model=settings.model,
         system_prompt=system_prompt(),
@@ -117,17 +127,20 @@ def build_options(
                 prompt=RESEARCH_PROMPT,
                 tools=research_tools,
                 background=False,  # the supervisor must wait for the candidate list
+                effort=settings.subagent_effort,
             ),
             "review": AgentDefinition(
                 description="Checks a draft's citations against the passage text.",
                 prompt=REVIEW_PROMPT,
                 tools=review_tools,
                 background=False,
+                effort=settings.subagent_effort,
             ),
         },
+        effort=settings.supervisor_effort,
         max_turns=settings.max_turns,
         max_budget_usd=settings.max_budget_usd,
-        env={"ANTHROPIC_API_KEY": settings.anthropic_api_key.get_secret_value()},
+        env=env,
         hooks={
             "PreToolUse": [
                 HookMatcher(hooks=[pre_tool_use, make_flow_pre_tool_use(state)])
@@ -232,9 +245,21 @@ def tools_unavailable(cost: float = 0.0) -> ErrorOut:
     return ErrorOut(reason=TOOLS_UNAVAILABLE, cost_usd=cost)
 
 
-def tool_progress(name: str, latency_ms: int | None = None) -> ProgressEvent:
+KNOWN_SUBAGENTS = ("research", "review")  # the only subagent names a progress event may carry
+
+
+def subagent_name(tool_input: Any) -> str | None:
+    """The fixed name of the subagent being started, or None. Only a name from the fixed list
+    is returned, never the model's own text (the prompt or any other field)."""
+    value = tool_input.get("subagent_type") if isinstance(tool_input, dict) else None
+    return value if isinstance(value, str) and value in KNOWN_SUBAGENTS else None
+
+
+def tool_progress(
+    name: str, latency_ms: int | None = None, subagent: str | None = None
+) -> ProgressEvent:
     if name in SUBAGENT_TOOLS:
-        return ProgressEvent(event="subagent_start", name=name)
+        return ProgressEvent(event="subagent_start", name=subagent or name)
     return ProgressEvent(
         event="tool", name=name.removeprefix(KB_PREFIX), latency_ms=latency_ms
     )
@@ -298,7 +323,7 @@ async def run_agent(
                     if block.name.startswith(KB_PREFIX):
                         pending[block.id] = (block.name, clock())
                     else:
-                        yield tool_progress(block.name)
+                        yield tool_progress(block.name, subagent=subagent_name(block.input))
         elif isinstance(message, UserMessage) and subagent_has_no_tools(message):
             yield tools_unavailable()
             return

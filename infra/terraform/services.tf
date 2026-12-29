@@ -3,6 +3,29 @@
 # and the images pinned by digest. Nothing here holds a secret value: secrets are references to
 # Secret Manager that Cloud Run resolves when an instance starts.
 locals {
+  # Cloud Trace for the agent (ADR 0029). Everything here is switched on and off together by
+  # var.agent_tracing (default false): the collector sidecar, these variables and always-on CPU.
+  # Google-Built OpenTelemetry Collector 0.166.0, pinned by digest (never by tag).
+  otel_collector_image = "us-docker.pkg.dev/cloud-ops-agents-artifacts/google-cloud-opentelemetry-collector/otelcol-google@sha256:0636f9e9b777de1ac52107ee3d527ba01ac58667b609638cccaa80d7e9c916f8"
+
+  # The same variables as compose.trace.yaml, pointed at the sidecar, and WITHOUT the three that
+  # record text: OTEL_LOG_TOOL_DETAILS, OTEL_LOG_USER_PROMPTS and OTEL_LOG_TOOL_CONTENT. The agent
+  # refuses all three on Cloud Run (agent_settings.py).
+  agent_tracing_env = var.agent_tracing ? {
+    CLAUDE_CODE_ENABLE_TELEMETRY        = "1"
+    CLAUDE_CODE_ENHANCED_TELEMETRY_BETA = "1"
+    OTEL_TRACES_EXPORTER                = "otlp"
+    OTEL_EXPORTER_OTLP_PROTOCOL         = "http/protobuf"
+    OTEL_EXPORTER_OTLP_ENDPOINT         = "http://127.0.0.1:4318"
+    OTEL_TRACES_EXPORT_INTERVAL         = "1000"
+    OTEL_SERVICE_NAME                   = "lifesci-agent"
+  } : {}
+
+  # Every container of a service must use the same billing mode. With request-based billing the
+  # CPU stops when the answer is sent and the last spans could be lost, so the agent runs with
+  # CPU always allocated while tracing is on.
+  cpu_idle = { for name in ["ui", "api", "agent", "mcp"] : name => !(name == "agent" && var.agent_tracing) }
+
   services = {
     ui = {
       cpu         = "1"
@@ -45,10 +68,10 @@ locals {
       concurrency = 1
       max         = var.agent_max_instances
       vpc         = false # no database and no private address needed; Claude is reached directly
-      env = {
+      env = merge({
         MCP_URL      = "${local.service_url.mcp}/mcp"
         CLAUDE_MODEL = var.claude_model
-      }
+      }, local.agent_tracing_env)
       secrets = {
         ANTHROPIC_API_KEY = "anthropic-api-key"
         MCP_TOKEN         = "mcp-token"
@@ -113,9 +136,21 @@ resource "google_cloud_run_v2_service" "app" {
     containers {
       image = var.images[each.key]
 
+      # With a sidecar every container needs a name, and the one that receives requests needs an
+      # explicit port (8080 is what Cloud Run used already). Only the traced agent gets them.
+      name       = each.key == "agent" && var.agent_tracing ? "agent" : null
+      depends_on = each.key == "agent" && var.agent_tracing ? ["otel-collector"] : null
+
+      dynamic "ports" {
+        for_each = each.key == "agent" && var.agent_tracing ? [1] : []
+        content {
+          container_port = 8080
+        }
+      }
+
       resources {
         limits            = { cpu = each.value.cpu, memory = each.value.memory }
-        cpu_idle          = true # request-based billing
+        cpu_idle          = local.cpu_idle[each.key] # true = request-based billing
         startup_cpu_boost = true
       }
 
@@ -147,6 +182,44 @@ resource "google_cloud_run_v2_service" "app" {
         period_seconds    = 5
         timeout_seconds   = 3
         failure_threshold = 12
+      }
+    }
+
+    # The trace collector: a second container in the agent service only. It holds no secret: its
+    # configuration is a file in this repository, handed over as an environment variable and read
+    # with --config=env:COLLECTOR_CONFIG. It authenticates as the agent's service account.
+    dynamic "containers" {
+      for_each = each.key == "agent" && var.agent_tracing ? [1] : []
+      content {
+        name  = "otel-collector"
+        image = local.otel_collector_image
+        args  = ["--config=env:COLLECTOR_CONFIG"]
+
+        resources {
+          # 0.25 CPU is above the 0.08 minimum; 256 MiB is enough for traces only.
+          limits            = { cpu = "0.25", memory = "256Mi" }
+          cpu_idle          = false
+          startup_cpu_boost = true
+        }
+
+        env {
+          name  = "COLLECTOR_CONFIG"
+          value = file("${path.module}/otel/collector.yaml")
+        }
+        env {
+          name  = "GCP_PROJECT_ID"
+          value = var.project_id
+        }
+
+        startup_probe {
+          http_get {
+            path = "/"
+            port = 13133
+          }
+          period_seconds    = 5
+          timeout_seconds   = 3
+          failure_threshold = 12
+        }
       }
     }
   }

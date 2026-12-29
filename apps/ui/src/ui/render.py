@@ -11,7 +11,7 @@ from ui import messages
 from ui.client import ApiFailure, FailureKind
 from ui.messages import Context
 
-APP_NAME = "LifeSci Research Intelligence"
+APP_NAME = "LifeSci Research Assistant"
 TAGLINE = "Grounded GLP-1 trial answers"
 DISCLAIMER = "Research use only \u00b7 Not medical advice"
 

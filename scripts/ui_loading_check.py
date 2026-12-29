@@ -60,7 +60,7 @@ SCAN = """() => {
     if (!vis(e) || e.matches('button[role=tab], button.selected, input, textarea') || e.closest('#ls-composer')) continue;
     const s = getComputedStyle(e);
     for (const p of ['borderTopColor', 'borderBottomColor', 'borderLeftColor', 'borderRightColor', 'backgroundColor', 'outlineColor', 'boxShadow']) {
-      if (p === 'boxShadow' ? orange(s[p].split(' ').slice(0, 4).join(' ')) : (orange(s[p]) && (p.startsWith('border') ? parseFloat(s[p.replace('Color', 'Width')]) > 0 : true)))
+      if (p === 'boxShadow' ? orange(s[p].split(' ').slice(0, 4).join(' ')) : (orange(s[p]) && (p.startsWith('border') || p === 'outlineColor' ? (p === 'outlineColor' ? s.outlineStyle !== 'none' : true) && parseFloat(s[p.replace('Color', 'Width')]) > 0 : true)))
         { found.push('orange ' + p + ' on ' + name(e)); break; }
     }
   }
@@ -180,7 +180,7 @@ def check(browser, origin: str, out: Path, probe: bool) -> list[str]:  # type: i
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--channel", default="chrome")
-    parser.add_argument("--out", default=r"C:\AI\LifeSci_screens")
+    parser.add_argument("--out", default=r"screens")
     parser.add_argument("--probe", action="store_true", help="print what is found, do not fail")
     args = parser.parse_args()
     out = Path(args.out)

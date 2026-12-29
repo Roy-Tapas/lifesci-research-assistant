@@ -646,3 +646,39 @@ def test_local_headers_for_another_user_and_a_bad_name() -> None:
     assert compare.local_headers("fresh-a")["X-Local-User-Sub"] == "fresh-a"
     with pytest.raises(ValueError):
         compare.local_headers("Bad Name")
+
+
+def test_raw_saver_writes_the_file_after_every_record(tmp_path: Any) -> None:
+    from evals.compare import RawSaver
+
+    saver = RawSaver(tmp_path / "raw.json", "2026-12-28 10:00 UTC")
+    saver.add(record("outcome-01", "agentic", "succeeded", "0.2", 40.0, "PMC9556320"))
+    first = json.loads(saver.path.read_text("utf-8"))
+    assert [r["question_id"] for r in first["records"]] == ["outcome-01"]
+    assert first["stopped"].startswith("interrupted")
+    saver.add(record("outcome-02", "agentic", "succeeded", "0.2", 40.0, "PMC9556320"))
+    assert [
+        r["question_id"] for r in json.loads(saver.path.read_text("utf-8"))["records"]
+    ] == ["outcome-01", "outcome-02"]
+    saver.save(None)
+    assert json.loads(saver.path.read_text("utf-8"))["stopped"] is None
+
+
+def test_raw_saver_stamps_each_save_with_the_time_of_the_save(tmp_path: Any) -> None:
+    from datetime import UTC, datetime
+
+    from evals.compare import RawSaver
+
+    saver = RawSaver(tmp_path / "raw.json", "2000-01-01 00:00 UTC")
+    saver.save(None)
+    stamp = json.loads(saver.path.read_text("utf-8"))["generated"]
+    assert stamp != "2000-01-01 00:00 UTC"
+    assert (
+        abs(
+            (
+                datetime.now(UTC)
+                - datetime.strptime(stamp, "%Y-%m-%d %H:%M UTC").replace(tzinfo=UTC)
+            ).total_seconds()
+        )
+        < 180
+    )

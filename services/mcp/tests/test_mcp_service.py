@@ -488,3 +488,21 @@ def test_database_failure_does_not_leak_connection_details() -> None:
     result = call(broken, "validate_citation", {"passage_id": 1})
     assert result.is_error is True
     assert "hunter2" not in json.dumps([c.model_dump() for c in result.content])
+
+
+def test_server_does_not_offer_the_subscriptions_listen_stream() -> None:
+    from mcp.server import MCPServer
+
+    def handlers(server: MCPServer) -> Any:
+        return server._lowlevel_server._request_handlers
+
+    assert "subscriptions/listen" in handlers(MCPServer("control"))  # the default has it
+    assert "subscriptions/listen" not in handlers(mcp_tools.build_server(no_db))
+
+
+def test_all_five_tools_are_still_listed_without_subscriptions() -> None:
+    async def go() -> set[str]:
+        async with mcp_client(no_db) as client:
+            return {t.name for t in (await client.list_tools()).tools}
+
+    assert run(go()) == EXPECTED_TOOLS

@@ -9,6 +9,9 @@ the passages is untrusted data and is only parsed here, never interpreted.
 from __future__ import annotations
 
 import json
+import socket
+import time
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 
@@ -24,6 +27,28 @@ TOOL = "search_literature"
 # The first call after the MCP service starts can take many seconds (Vertex client and
 # credentials, ADR 0014), so the read timeout is long. The run deadline still bounds it.
 DEFAULT_TIMEOUT_SECONDS = 60.0
+DNS_RETRIES = 2  # name-resolution errors only
+DNS_RETRY_WAIT_SECONDS = 0.5
+_DNS_MESSAGES = (
+    "name or service not known",
+    "temporary failure in name resolution",
+    "getaddrinfo failed",
+    "nodename nor servname",
+)
+
+
+def is_name_resolution_error(exc: BaseException) -> bool:
+    """True if the error, or one it was raised from, is a DNS lookup failure."""
+    seen: set[int] = set()
+    cur: BaseException | None = exc
+    while cur is not None and id(cur) not in seen:
+        seen.add(id(cur))
+        if isinstance(cur, socket.gaierror) or any(
+            m in str(cur).lower() for m in _DNS_MESSAGES
+        ):
+            return True
+        cur = cur.__cause__ or cur.__context__
+    return False
 
 
 class RetrievalUnavailableError(RuntimeError):
@@ -47,11 +72,15 @@ class McpSearch:
         *,
         timeout: float = DEFAULT_TIMEOUT_SECONDS,
         transport: httpx.BaseTransport | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._url = url
         self._token = token
         self._timeout = timeout
         self._transport = transport
+        self._sleep = sleep
+        self._clock = clock
 
     def __call__(self, question: str, k: int) -> RankedPassages:
         body = {
@@ -66,21 +95,34 @@ class McpSearch:
             "Accept": "application/json, text/event-stream",
             **run_headers(),
         }
-        try:
-            with httpx.Client(
-                timeout=self._timeout, transport=self._transport
-            ) as client:
-                response = client.post(self._url, json=body, headers=headers)
-            response.raise_for_status()
-            payload = response.json()
-        except httpx.HTTPStatusError as exc:
-            raise RetrievalUnavailableError(
-                f"retrieval service answered HTTP {exc.response.status_code}"
-            ) from None
-        except (httpx.HTTPError, ValueError) as exc:
-            raise RetrievalUnavailableError(
-                f"retrieval service unreachable or invalid: {type(exc).__name__}"
-            ) from None
+        started = self._clock()
+        attempt = 0
+        while True:
+            try:
+                with httpx.Client(
+                    timeout=self._timeout, transport=self._transport
+                ) as client:
+                    response = client.post(self._url, json=body, headers=headers)
+                response.raise_for_status()
+                payload = response.json()
+                break
+            except httpx.HTTPStatusError as exc:
+                raise RetrievalUnavailableError(
+                    f"retrieval service answered HTTP {exc.response.status_code}"
+                ) from None
+            except (httpx.HTTPError, ValueError) as exc:
+                # A name-resolution error is retried, inside the time limit; nothing else is.
+                if (
+                    attempt < DNS_RETRIES
+                    and is_name_resolution_error(exc)
+                    and self._clock() - started + DNS_RETRY_WAIT_SECONDS < self._timeout
+                ):
+                    attempt += 1
+                    self._sleep(DNS_RETRY_WAIT_SECONDS)
+                    continue
+                raise RetrievalUnavailableError(
+                    f"retrieval service unreachable or invalid: {type(exc).__name__}"
+                ) from None
         return parse_passages(payload)
 
 

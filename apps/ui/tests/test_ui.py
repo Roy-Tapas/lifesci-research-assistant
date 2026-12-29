@@ -402,10 +402,10 @@ def test_layout_is_a_chat_with_a_right_sidebar_and_a_composer() -> None:
     demo = build_ui(api([]), VisitorIdentity(UiSettings()))
     blocks = _blocks(demo)
     side = next(b for b in blocks if type(b).__name__ == "Sidebar")
-    assert (side.position, side.width, side.open) == ("right", 480, True)
+    assert (side.position, side.width, side.open) == ("right", 310, True)
     assert demo.fill_height is True
     box = next(b for b in blocks if type(b).__name__ == "Textbox")
-    assert (box.lines, box.max_lines, box.max_length) == (2, 8, 2000)
+    assert (box.lines, box.max_lines, box.max_length) == (1, 8, 2000)
     chat = next(b for b in blocks if type(b).__name__ == "Chatbot")
     assert chat.elem_id == "ls-chat"
     chips = [b for b in blocks if "ls-chip" in (getattr(b, "elem_classes", None) or [])]
@@ -415,7 +415,7 @@ def test_layout_is_a_chat_with_a_right_sidebar_and_a_composer() -> None:
         "Unanswerable (ibuprofen dose)",
     ]
     # no page scroll: the CSS fixes the page height, and only the chat scrolls
-    assert SIDEBAR_WIDTH == 480 and "--ls-side-pad: 480px" in CSS
+    assert SIDEBAR_WIDTH == 310 and "--ls-side-pad: 310px" in CSS
     assert "max-width: 800px" not in CSS and "padding: 8px 24px 0" in CSS  # full width
     assert "font-size: 16px" in CSS
     assert "overflow: hidden" in CSS and "#ls-main" in CSS and "font-size: 19px" in CSS
@@ -435,7 +435,7 @@ def test_example_chips_show_only_while_the_chat_is_empty() -> None:
 
 def test_header_bar_has_name_tagline_and_research_pill() -> None:
     html = render.header_html()
-    assert '<span class="ls-name">LifeSci Research Intelligence</span>' in html
+    assert '<span class="ls-name">LifeSci Research Assistant</span>' in html
     assert "Grounded GLP-1 trial answers" in html
     assert "Research use only \u00b7 Not medical advice" in html
     assert html.index("ls-name") < html.index("ls-tagline") < html.index("ls-pill")
@@ -474,17 +474,17 @@ def test_header_css_is_a_teal_bar_with_readable_text_in_any_theme() -> None:
 
 
 def test_border_frames_the_whole_app() -> None:
-    """3 px #2563EB, rounded, with an even 6 px margin; the frame is the containing block of the
+    """1 px light blue #93C5FD, rounded, with an even 6 px margin; the frame is the containing block of the
     side panel (transform) and the content height is the window minus margin and border."""
     from ui.app import BORDER_COLOR, BORDER_MARGIN_PX, BORDER_PX, INNER_DVH, INNER_VH
 
-    assert (BORDER_COLOR, BORDER_PX, BORDER_MARGIN_PX) == ("#2563EB", 3, 6)
-    assert "border: 3px solid #2563EB" in CSS and "border-radius: 8px" in CSS
+    assert (BORDER_COLOR, BORDER_PX, BORDER_MARGIN_PX) == ("#93C5FD", 1, 6)
+    assert "border: 1px solid #93C5FD" in CSS and "border-radius: 8px" in CSS
     assert (
         "padding: 6px !important" in CSS
     )  # the page sets padding inline, so !important
     assert "transform: translateZ(0)" in CSS
-    assert INNER_VH == "calc(100vh - 18px)" and INNER_DVH == "calc(100dvh - 18px)"
+    assert INNER_VH == "calc(100vh - 14px)" and INNER_DVH == "calc(100dvh - 14px)"
     assert "100vh" not in CSS.replace(
         INNER_VH, ""
     )  # no full-height box that would overflow

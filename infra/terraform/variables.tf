@@ -201,3 +201,9 @@ variable "budget_usd" {
   type        = number
   default     = 60
 }
+
+variable "agent_tracing" {
+  description = "Send the agent's traces to Google Cloud Trace (ADR 0029). Turns on together: the otel-collector sidecar in the agent service, the OTEL variables, CPU always allocated for the agent, and the agent's roles/telemetry.tracesWriter. Off by default. Set it in your own tfvars file."
+  type        = bool
+  default     = false
+}

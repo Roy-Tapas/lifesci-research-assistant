@@ -297,20 +297,20 @@ async def run_question(
     )
 
 
-SIDEBAR_WIDTH = 480
+SIDEBAR_WIDTH = 310  # was 480: about 35% narrower, the answer window gets the width
 MAIN_GAP_PX = 16  # Gradio's gap between the header and the main column
 HEADER_PX = 52  # the header bar height; the main column fills the rest
 TOGGLE_PX = 44  # the side panel button: an easy tap target
 PHONE_HEADER_PX = 66  # taller on a phone: title row and label row
 TEAL = "#0F4C5C"  # header background, the same in the light and dark themes
-BORDER_COLOR = "#2563EB"  # the blue border around the whole app
-BORDER_PX = 3
+BORDER_COLOR = "#93C5FD"  # the light blue border around the whole app
+BORDER_PX = 1
 NOTICE_ORANGE = "#BD5409"  # the notice line: 4.73:1 on white, 4.53:1 on the lightest gray
 NOTICE_ORANGE_DARK = "#D2680F"  # 5.2:1 on the dark theme background
 BORDER_MARGIN_PX = 6  # even space between the window edge and the border
 # Height of the area inside the border. dvh follows a phone's moving address bar; vh is the fallback.
 INNER_VH = f"calc(100vh - {2 * (BORDER_MARGIN_PX + BORDER_PX)}px)"
-FOOTER_GAP_PX = 12  # space between the bottom row and the border
+FOOTER_GAP_PX = 6  # the links sit about 4px above the border (the rest is the text box itself)
 INNER_DVH = f"calc(100dvh - {2 * (BORDER_MARGIN_PX + BORDER_PX)}px)"
 
 CSS = f"""
@@ -339,12 +339,15 @@ gradio-app {{ display: block; box-sizing: border-box; height: 100%; position: re
   .sidebar.open {{ top: var(--ls-header) !important; height: calc(100% - var(--ls-header)) !important; }}
 }}
 @media (max-width: 600px) {{
-  .sidebar {{ max-width: calc(100vw - {2 * (BORDER_MARGIN_PX + BORDER_PX)}px) !important; }}
+  .sidebar {{ width: calc(100vw - {2 * (BORDER_MARGIN_PX + BORDER_PX)}px) !important;
+    max-width: calc(100vw - {2 * (BORDER_MARGIN_PX + BORDER_PX)}px) !important; }}
   /* The open panel covers the page on a phone instead of squeezing it to nothing. */
   .sidebar {{ right: calc({2 * (BORDER_MARGIN_PX + BORDER_PX)}px - 100vw) !important; }}
 }}
 body:has(.sidebar.open.right) .gradio-container {{
   padding-right: var(--ls-side-pad) !important; }}
+/* The side panel and its toggle button stay above the header, so the button can always be pressed. */
+.sidebar {{ z-index: 40 !important; }}
 #ls-header {{ background: {TEAL}; color: #FFFFFF; height: var(--ls-header); flex: 0 0 auto;
   padding: 0 !important; border: 0; border-radius: 0; overflow: hidden; display: block; }}
 #ls-header .html-container, #ls-header .prose {{ padding: 0 !important; margin: 0 !important;
@@ -389,16 +392,35 @@ body:has(.sidebar.open.right) .gradio-container {{
 #ls-composer .input-container {{ align-items: center !important; }}
 #ls-composer .submit-button {{ align-self: center !important; flex: 0 0 auto; margin: 0 4px 0 0 !important; }}
 #ls-composer textarea {{ min-width: 0; flex: 1 1 0; }}
-#ls-bar {{ flex: 0 0 auto; align-items: center; gap: 8px; margin-bottom: 0;
-  flex-wrap: nowrap !important; justify-content: space-between; }}
-#ls-bar > * {{ min-width: 0 !important; flex: 0 0 auto !important; }}
-#ls-bar > #ls-count {{ flex: 1 1 auto !important; min-width: 56px !important; }}
-#ls-bar #ls-mode {{ width: auto !important; }}
-#ls-count, #ls-count p {{ font-size: 16px; margin: 0; opacity: 0.75; }}
+/* One line under the question box: the notice at the left (it wraps on a narrow screen), the
+   counter at the right end. */
+#ls-bar {{ flex: 0 0 auto; display: grid !important; grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start; gap: 8px; margin: 0; }}
+#ls-bar > * {{ min-width: 0 !important; width: auto !important; max-width: none !important; flex: none !important; }}
+#ls-bar > #ls-count {{ white-space: nowrap; text-align: right; }}
+#ls-count, #ls-count p, #ls-count .prose {{ font-size: 12px; line-height: 1.4; margin: 0; padding: 0;
+  color: #595959; opacity: 1; }}
+.dark #ls-count {{ color: #b8bec6; }}
+.dark #ls-count p {{ color: #b8bec6; }}
+.dark #ls-count .prose {{ color: #b8bec6; }}
 #ls-mode label {{ font-size: 16px; padding: 2px 10px; }}
-#ls-side, #ls-side * {{ font-size: 16px; }}
-#ls-side button[role="tab"] {{ font-size: 16px; }}
-#ls-about, #ls-about p {{ font-size: 16px; opacity: 0.8; }}
+/* The side panel: 14px text. Long words (tool names such as mcp__kb__get_article_section) wrap and
+   never make the panel scroll sideways. */
+#ls-side, #ls-side * {{ font-size: 14px; overflow-wrap: anywhere; word-break: break-word; max-width: 100%; }}
+#ls-side button[role="tab"] {{ font-size: 14px; }}
+#ls-side pre, #ls-side code {{ white-space: pre-wrap !important; overflow-x: hidden !important; }}
+#ls-side table {{ table-layout: fixed; width: 100%; }}
+/* (not on .sidebar itself: its toggle button hangs outside its left edge) */
+.sidebar .sidebar-content, #ls-side {{ overflow-x: hidden !important; }}
+/* "Research use only..." in the panel: 12px and the same orange as the notice under the question
+   box, light and dark, with no opacity (so the contrast stays at or above 4.5:1). */
+#ls-about, #ls-about p, #ls-about .prose, #ls-about .md {{ font-size: 12px !important; line-height: 1.4;
+  color: {NOTICE_ORANGE} !important; opacity: 1 !important; }}
+/* One rule per selector: Gradio's scoping mangles a comma list that starts with .dark. */
+.dark #ls-about {{ color: {NOTICE_ORANGE_DARK} !important; }}
+.dark #ls-about p {{ color: {NOTICE_ORANGE_DARK} !important; }}
+.dark #ls-about .prose {{ color: {NOTICE_ORANGE_DARK} !important; }}
+.dark #ls-about .md {{ color: {NOTICE_ORANGE_DARK} !important; }}
 #ls-about {{ margin-top: 8px; }}
 #ls-allow, #ls-notice, #ls-footer {{ flex: 0 0 auto; min-height: 0 !important; }}
 #ls-notice {{ position: relative; overflow: visible; }}
@@ -412,7 +434,7 @@ body:has(.sidebar.open.right) .gradio-container {{
    as a link. No box, icon or bold. The open text floats over the chat, just above the question box
    (fixed, placed by the page script from the box's top edge), so the box and the send button
    neither move nor are covered. */
-.ls-about-line {{ font-size: 13px; line-height: 1.4; color: {NOTICE_ORANGE}; padding: 0 2px; }}
+.ls-about-line {{ font-size: 12px; line-height: 1.4; color: {NOTICE_ORANGE}; padding: 0 2px; }}
 .dark .ls-about-line {{ color: {NOTICE_ORANGE_DARK}; }}
 .ls-about-btn {{ display: inline; margin: 0; padding: 0; border: 0; background: none; font: inherit;
   color: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; border-radius: 3px; }}
@@ -431,7 +453,7 @@ body:has(.sidebar.open.right) .gradio-container {{
   font-size: 14px; line-height: 1.45; color: var(--body-text-color, #1f2937);
   background: var(--background-fill-primary, #ffffff); border: 1px solid var(--border-color-primary, #d1d5db);
   border-radius: 8px; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15); }}
-.ls-footer-links {{ font-size: 13px; text-align: center; opacity: 0.85;
+.ls-footer-links {{ font-size: 13px; line-height: 1.2; text-align: center; opacity: 0.85;
   padding: 0 0 {FOOTER_GAP_PX}px; }}
 .ls-footer-links a, #ls-chat .message a {{ color: #2563EB; }}
 """
@@ -458,6 +480,7 @@ ABOUT = "Research use only. Answers cite indexed open-access articles only."
 def build_ui(client: ApiClient, identity: VisitorIdentity) -> gr.Blocks:
     with gr.Blocks(title=render.APP_NAME, fill_height=True) as demo:
         session = gr.State("")
+        local = identity.settings.local_mode
         with (
             gr.Sidebar(
                 label="Details", position="right", width=SIDEBAR_WIDTH, open=True
@@ -472,8 +495,17 @@ def build_ui(client: ApiClient, identity: VisitorIdentity) -> gr.Blocks:
                 with gr.Tab("Limitations"):
                     limitations = gr.Markdown(render.LIMITATIONS_PANEL)
             gr.Markdown(ABOUT, elem_id="ls-about")
+            # Local trials only (public visitors and links use agentic mode): the mode switch lives in the
+            # side panel, so it takes no room from the line under the question box.
+            mode = gr.Radio(
+                ["agentic", "baseline"],
+                value="agentic",
+                show_label=False,
+                container=False,
+                elem_id="ls-mode",
+                visible=local,
+            )
         gr.HTML(render.header_html(), elem_id="ls-header", padding=False)
-        local = identity.settings.local_mode
         with gr.Column(elem_id="ls-main"):
             allow_line = gr.HTML(
                 allowance_html(Context(), "open"), elem_id="ls-allow", padding=False
@@ -501,25 +533,17 @@ def build_ui(client: ApiClient, identity: VisitorIdentity) -> gr.Blocks:
                 elem_id="ls-composer",
                 placeholder="Ask a research question about the indexed literature",
                 max_length=render.MAX_QUESTION,
-                lines=2,
+                lines=1,  # starts one line high and grows as the visitor types
                 max_lines=8,
                 submit_btn=True,
             )
-            notice = gr.HTML(
-                messages.notice(Context(), cloudflare=not local),
-                elem_id="ls-notice",
-                padding=False,
-            )
             with gr.Row(elem_id="ls-bar"):
-                counter = gr.Markdown(render.counter_label(""), elem_id="ls-count")
-                mode = gr.Radio(
-                    ["agentic", "baseline"],
-                    value="agentic",
-                    show_label=False,
-                    container=False,
-                    elem_id="ls-mode",
-                    visible=local,  # public visitors and links use agentic mode only
+                notice = gr.HTML(
+                    messages.notice(Context(), cloudflare=not local),
+                    elem_id="ls-notice",
+                    padding=False,
                 )
+                counter = gr.Markdown(render.counter_label(""), elem_id="ls-count")
             gr.HTML(FOOTER_HTML, elem_id="ls-footer", padding=False)
 
         async def ask(

@@ -435,7 +435,9 @@ def test_number_missing_from_the_quote_is_denied() -> None:
     denial = hooks.check_flow(state, "StructuredOutput", out)
     assert isinstance(denial, hooks.Denial)
     assert (denial.code, denial.ids) == ("number_not_in_quote", (132,))
-    assert "number_not_in_quote: P132" in denial and "9.9" not in denial
+    # Changed on purpose: the message now names the failing number so one retry can fix it.
+    assert "number_not_in_quote: P132" in denial and '"-9.9"' in denial
+    assert "none of them contains it" in denial
 
 
 def test_number_present_after_folding_is_allowed() -> None:

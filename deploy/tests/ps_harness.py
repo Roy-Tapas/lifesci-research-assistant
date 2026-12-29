@@ -47,6 +47,7 @@ class Result:
 class Sandbox:
     def __init__(self, base: Path, google) -> None:
         self.google = google
+        self.extra_env: dict[str, str] = {}  # per test: extra variables for the script
         self.root = base / "repo"
         self.fake = base / "fake"
         self.fake.mkdir(parents=True)
@@ -154,7 +155,7 @@ class Sandbox:
             "LIFESCI_GOOGLE_API_BASE": self.google.base, "LIFESCI_API_RETRY_DELAY": "0",
             "LSCI_SCRIPT": str(self.root / "scripts/deploy" / script), "LSCI_ARGS": json.dumps(args or {}),
             "LSCI_ANSWERS": json.dumps(answers or []),
-        }  # fmt: skip
+        } | self.extra_env  # fmt: skip
 
     def start(
         self, script: str, args: dict | None = None, answers: list[str] | None = None

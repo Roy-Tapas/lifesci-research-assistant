@@ -16,6 +16,8 @@ locals {
     "serviceusage.googleapis.com",
     "billingbudgets.googleapis.com",
     "storage.googleapis.com",
+    "telemetry.googleapis.com",  # OTLP traces in (ADR 0029)
+    "cloudtrace.googleapis.com", # reading traces back (scripts/trace_report.py --source gcp)
   ]
 }
 
